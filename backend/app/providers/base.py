@@ -1,0 +1,15 @@
+from typing import Protocol
+
+
+class Translator(Protocol):
+    name: str
+
+    def translate(self, text: str, lang: str) -> str: ...
+
+    def translate_word(self, word: str, lang: str, context: str | None = None) -> str: ...
+
+
+class Explainer(Protocol):
+    name: str
+
+    def explain(self, text: str, lang: str, words: list[dict]) -> dict: ...

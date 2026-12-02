@@ -1,0 +1,10 @@
+# Подключается автоматически через COMPOSE_FILE в .env
+services:
+  api:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

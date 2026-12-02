@@ -1,0 +1,76 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Book(Base):
+    __tablename__ = "books"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    lang: Mapped[str] = mapped_column(String(8))  # ja | ko
+    visibility: Mapped[str] = mapped_column(String(16), default="private")  # private | unlisted | public
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | processing | ready | failed
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    file_key: Mapped[str] = mapped_column(String(500))
+    paragraphs_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Paragraph(Base):
+    __tablename__ = "paragraphs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"))
+    idx: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    tokens: Mapped[list] = mapped_column(JSONB)
+    __table_args__ = (Index("ix_paragraph_book_idx", "book_id", "idx"),)
+
+
+class DictEntry(Base):
+    __tablename__ = "dict_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lang: Mapped[str] = mapped_column(String(8))
+    headword: Mapped[str] = mapped_column(String(200))
+    reading: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    glosses: Mapped[dict] = mapped_column(JSONB, default=dict)  # {"en": [...], "ru": [...]}
+    level: Mapped[str | None] = mapped_column(String(16), nullable=True)  # N5..N1 | TOPIK1..TOPIK6
+    __table_args__ = (Index("ix_dict_lang_headword", "lang", "headword"),)
+
+
+class VocabItem(Base):
+    __tablename__ = "vocab_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    lang: Mapped[str] = mapped_column(String(8))
+    word: Mapped[str] = mapped_column(String(200))  # словарная форма
+    surface: Mapped[str] = mapped_column(String(200))
+    reading: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    translation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("user_id", "lang", "word", name="uq_vocab_user_lang_word"),)
+
+
+class TranslationCache(Base):
+    __tablename__ = "translation_cache"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

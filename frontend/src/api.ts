@@ -1,0 +1,148 @@
+export type Lang = "ja" | "ko";
+export type Morph = { f: string; p: string; d: string };
+export type Token = {
+  s: string;
+  t: "w" | "x";
+  l?: string;
+  r?: string;
+  ro?: string;
+  p?: string;
+  pl?: string;
+  m?: Morph[];
+};
+export type Para = { idx: number; text: string; tokens: Token[] };
+export type Book = {
+  id: number;
+  title: string;
+  lang: Lang;
+  visibility: "private" | "unlisted" | "public";
+  status: "pending" | "processing" | "ready" | "failed";
+  error: string | null;
+  paragraphs_count: number;
+  is_owner: boolean;
+  created_at: string;
+};
+export type WordInfo = {
+  surface: string;
+  lemma: string;
+  reading: string;
+  romanization: string;
+  pos: string;
+  level: string | null;
+  parts: { form: string; label: string }[];
+};
+export type TranslateOut = {
+  translation: string;
+  source: string;
+  level: string | null;
+  notes: { pattern: string; explanation: string }[];
+  tip: string;
+  explained: boolean;
+  words: WordInfo[];
+};
+export type LookupOut = {
+  word: string;
+  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null }[];
+  translation: string | null;
+  source: string | null;
+  error: string | null;
+};
+export type VocabItem = {
+  id: number;
+  lang: Lang;
+  word: string;
+  surface: string;
+  reading: string | null;
+  translation: string | null;
+  context: string | null;
+  book_id: number | null;
+  created_at: string;
+};
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let token: string | null = localStorage.getItem("token");
+let onUnauthorized: () => void = () => {};
+
+export const hasToken = () => token !== null;
+export const setUnauthorizedHandler = (fn: () => void) => {
+  onUnauthorized = fn;
+};
+export function setToken(t: string | null) {
+  token = t;
+  if (t) localStorage.setItem("token", t);
+  else localStorage.removeItem("token");
+}
+export const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Что-то пошло не так");
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (typeof init.body === "string") headers.set("Content-Type", "application/json");
+  let res: Response;
+  try {
+    res = await fetch("/api" + path, { ...init, headers });
+  } catch {
+    throw new ApiError(0, "Нет связи с сервером");
+  }
+  if (!res.ok) {
+    let msg = `Ошибка ${res.status}`;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === "string") msg = body.detail;
+      else if (res.status === 422) msg = "Проверьте введённые данные";
+    } catch {
+      /* ответ без тела */
+    }
+    if (res.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
+    throw new ApiError(res.status, msg);
+  }
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+const json = (body: unknown) => ({ body: JSON.stringify(body) });
+
+export const api = {
+  login: (email: string, password: string) =>
+    request<{ token: string }>("/auth/login", { method: "POST", ...json({ email, password }) }),
+  register: (email: string, password: string) =>
+    request<{ token: string }>("/auth/register", { method: "POST", ...json({ email, password }) }),
+  me: () => request<{ id: number; email: string }>("/auth/me"),
+
+  books: () => request<Book[]>("/books"),
+  publicBooks: () => request<Book[]>("/books/public"),
+  book: (id: number | string) => request<Book>(`/books/${id}`),
+  upload: (file: File, lang: Lang, title: string) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("lang", lang);
+    fd.append("title", title);
+    return request<Book>("/books", { method: "POST", body: fd });
+  },
+  patchBook: (id: number, patch: { title?: string; visibility?: Book["visibility"] }) =>
+    request<Book>(`/books/${id}`, { method: "PATCH", ...json(patch) }),
+  deleteBook: (id: number) => request<void>(`/books/${id}`, { method: "DELETE" }),
+  paragraphs: (id: number, offset: number, limit: number) =>
+    request<Para[]>(`/books/${id}/paragraphs?offset=${offset}&limit=${limit}`),
+
+  lookup: (lang: Lang, word: string, surface: string, context: string) =>
+    request<LookupOut>(
+      `/lookup?lang=${lang}&word=${encodeURIComponent(word)}&surface=${encodeURIComponent(surface)}&context=${encodeURIComponent(context.slice(0, 400))}`,
+    ),
+  translate: (lang: Lang, text: string, explain: boolean) =>
+    request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain }) }),
+
+  vocab: (lang?: Lang) => request<VocabItem[]>("/vocab" + (lang ? `?lang=${lang}` : "")),
+  vocabLemmas: (lang: Lang) => request<string[]>(`/vocab/lemmas?lang=${lang}`),
+  addVocab: (item: Omit<VocabItem, "id" | "created_at">) =>
+    request<VocabItem>("/vocab", { method: "POST", ...json(item) }),
+  removeVocab: (id: number) => request<void>(`/vocab/${id}`, { method: "DELETE" }),
+};
+
+export const LANG_NAME: Record<Lang, string> = { ja: "Японский", ko: "Корейский" };

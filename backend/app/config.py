@@ -1,0 +1,31 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://reader:reader@db:5432/reader"
+    redis_url: str = "redis://redis:6379/0"
+
+    storage_backend: str = "local"  # local | s3
+    storage_dir: str = "/data/books"
+    s3_endpoint: str = "http://minio:9000"
+    s3_access_key: str = "minioadmin"
+    s3_secret_key: str = "minioadmin"
+    s3_bucket: str = "books"
+
+    jwt_secret: str = "change-me"
+    jwt_days: int = 7
+
+    translation_provider: str = "nllb"  # nllb | madlad | claude
+    nllb_model: str = "facebook/nllb-200-distilled-600M"
+    madlad_model: str = "google/madlad400-3b-mt"
+    madlad_quant: str = ""  # "" | 8bit | 4bit
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-sonnet-5-5"
+
+    cors_origins: str = "http://localhost:8080,http://localhost:5173"
+    max_upload_mb: int = 100
+
+
+settings = Settings()

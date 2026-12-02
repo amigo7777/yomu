@@ -1,0 +1,25 @@
+import re
+
+JA = {"N5": 1, "N4": 2, "N3": 3, "N2": 4, "N1": 5}
+
+
+def normalize(lang: str, level: str | None) -> str | None:
+    if not level:
+        return None
+    s = level.strip().upper().replace(" ", "")
+    if lang == "ja":
+        return s if s in JA else None
+    m = re.search(r"([1-6])", s)
+    return f"TOPIK{m.group(1)}" if m else None
+
+
+def rank(lang: str, level: str) -> int:
+    if lang == "ja":
+        return JA.get(level, 0)
+    m = re.search(r"([1-6])", level)
+    return int(m.group(1)) if m else 0
+
+
+def hardest(lang: str, levels: list[str]) -> str | None:
+    levels = [l for l in levels if l]
+    return max(levels, key=lambda l: rank(lang, l)) if levels else None
