@@ -1,0 +1,20 @@
+/* карточки базы знаний */
+.kind-badge { font-size: 0.78rem; padding: 0 0.45rem; border-radius: 4px; background: var(--mark); color: var(--ink); }
+.trust { font-size: 0.78rem; padding: 0 0.45rem; border-radius: 4px; border: 1px solid var(--rule); color: var(--muted); }
+.trust.curated { border-color: var(--accent); color: var(--accent); }
+.trust.dictionary { border-color: var(--accent); color: var(--accent); }
+.trust.auto { border-color: var(--saved); color: var(--saved); }
+.explain { margin: 0; }
+.examples { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.examples li { border-left: 3px solid var(--rule); padding-left: 0.7rem; }
+.examples .src { font-family: var(--read); font-size: 1.1rem; }
+.translit { font-size: 1.6rem; margin: 0; }
+.alt-readings { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; color: var(--muted); }
+.notice { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.kanji-list { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.kanji-chip { border: 1px solid var(--rule); border-radius: 8px; padding: 0.35rem 0.6rem; font-size: 0.85rem; max-width: 100%; }
+.kanji-chip .lit { font-family: var(--read); font-size: 1.5rem; margin-right: 0.4rem; vertical-align: middle; }
+.part-kb { margin: 0.3rem 0 0.5rem 0; font-size: 0.875rem; }
+.part-kb summary { font-weight: 400; color: var(--accent); }
+.part-kb p { margin: 0.3rem 0; }
+.owner-tools { margin-top: 0.4rem; }
