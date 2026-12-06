@@ -13,6 +13,8 @@ celery_app.conf.task_acks_late = True
 @celery_app.task(name="process_book")
 def process_book(book_id: int) -> None:
     from . import nlp, storage
+    from sqlalchemy import delete
+
     from .db import SessionLocal
     from .models import Book, Paragraph
     from .parsing import extract_paragraphs
@@ -23,6 +25,8 @@ def process_book(book_id: int) -> None:
             return
         try:
             book.status, book.error = "processing", None
+            db.execute(delete(Paragraph).where(Paragraph.book_id == book.id))  # при повторной обработке
+            book.paragraphs_count = 0
             db.commit()
             data = storage.get_file(book.file_key)
             paragraphs = extract_paragraphs(os.path.basename(book.file_key), data, book.lang)

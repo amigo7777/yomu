@@ -6,8 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # noqa: F401  (регистрирует таблицы)
 from .config import settings
-from .db import Base, engine
-from .routers import auth, books, dictionary, translate, vocab
+from .db import Base, SessionLocal, engine
+from .routers import auth, books, dictionary, reprocess, translate, vocab
 from .storage import ensure_bucket
 
 logging.basicConfig(level=logging.INFO)
@@ -17,6 +17,13 @@ logging.basicConfig(level=logging.INFO)
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)  # для прототипа; позже — миграции Alembic
     ensure_bucket()
+    try:
+        from .kb.seed import load_seed
+
+        with SessionLocal() as db:
+            load_seed(db)
+    except Exception:  # noqa: BLE001
+        logging.exception("Не удалось загрузить справочник служебных слов")
     yield
 
 
@@ -28,7 +35,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth.router, books.router, dictionary.router, translate.router, vocab.router):
+for r in (auth.router, books.router, reprocess.router, dictionary.router, translate.router, vocab.router):
     app.include_router(r, prefix="/api")
 
 

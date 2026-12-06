@@ -1,6 +1,7 @@
 import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { api, Book, errMsg, Lang, LookupOut, Para, Token, TranslateOut } from "../api";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, Book, errMsg, GrammarView, Lang, LookupCard, Para, Token, TranslateOut } from "../api";
+import "../kb.css";
 
 const PAGE = 30;
 const CLOSERS = /^[」』）)”"’]+$/;
@@ -56,22 +57,45 @@ const Paragraph = memo(function Paragraph(props: {
   );
 });
 
+const KIND_LABEL: Record<LookupCard["kind"], string> = { word: "Слово", grammar: "Грамматика", name: "Имя / название" };
+const TRUST_LABEL: Record<LookupCard["trust"], string> = {
+  curated: "Справочник",
+  dictionary: "Словарь",
+  auto: "Автоматически, возможна неточность",
+};
+
+function GrammarBlock({ g, lang }: { g: GrammarView; lang: Lang }) {
+  return (
+    <>
+      <p className="explain">{g.explanation}</p>
+      {g.examples.length > 0 && (
+        <ul className="examples">
+          {g.examples.map((ex, i) => (
+            <li key={i}>
+              <div className="src" lang={lang}>{ex.src}</div>
+              <div className="muted small">{ex.ru}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function WordCard(props: {
   tok: Token;
   lang: Lang;
-  lookup: LookupOut | null;
+  card: LookupCard | null;
   lookupErr: string;
   saved: boolean;
   onSave: () => void;
   onSentence: () => void;
   onParagraph: () => void;
 }) {
-  const { tok, lang, lookup, lookupErr, saved, onSave, onSentence, onParagraph } = props;
-  const reading = lang === "ja" ? tok.r : tok.ro;
+  const { tok, lang, card, lookupErr, saved, onSave, onSentence, onParagraph } = props;
+  const reading = card?.reading ?? (lang === "ja" ? tok.r : tok.ro);
   const showReading = reading && reading !== tok.s;
-  const level = lookup?.entries.find((e) => e.level)?.level;
-  const ru = lookup?.entries.flatMap((e) => e.ru) ?? [];
-  const en = lookup?.entries.flatMap((e) => e.en) ?? [];
+  const canSave = card !== null && card.kind !== "grammar";
   return (
     <section className="card" aria-live="polite">
       <div className="headword" lang={lang}>
@@ -86,40 +110,93 @@ function WordCard(props: {
       </div>
       {lang === "ja" && tok.ro && <div className="muted">{tok.ro}</div>}
       <div className="facts">
+        {card && <span className="kind-badge">{KIND_LABEL[card.kind]}</span>}
+        {card && card.source && <span className={"trust " + card.trust}>{TRUST_LABEL[card.trust]}</span>}
         {tok.l && tok.l !== tok.s && (
           <span>
             Словарная форма: <b lang={lang}>{tok.l}</b>
           </span>
         )}
         {tok.pl && <span>{tok.pl}</span>}
-        {level && <span className="badge">{level}</span>}
+        {card?.level && <span className="badge">{card.level}</span>}
       </div>
 
-      {tok.m && tok.m.length > 1 && (
+      {!card && !lookupErr && <span className="muted">Ищу…</span>}
+      {lookupErr && <span className="error small">{lookupErr}</span>}
+
+      {card?.kind === "grammar" && card.grammar && (
+        <>
+          <b>{card.grammar.title}</b>
+          <GrammarBlock g={card.grammar} lang={lang} />
+        </>
+      )}
+
+      {card?.kind === "name" && card.name && (
+        <>
+          <div className="muted small">{card.name.kinds.join(" / ")}</div>
+          {card.translation && <p className="translit">{card.translation}</p>}
+          {card.name.alternatives.length > 0 && (
+            <ul className="alt-readings">
+              {card.name.alternatives.map((a, i) => (
+                <li key={i}>
+                  Другое чтение: <span lang={lang}>{a.reading}</span> — {a.translit}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      {card?.kind === "word" && (
+        <div className="meaning">
+          {card.translation && <div className="ru">{card.translation}</div>}
+          {card.entries.some((e) => e.en.length > 0) && (
+            <div className="muted small">
+              {card.entries.flatMap((e) => e.en).slice(0, 4).join("; ")}
+            </div>
+          )}
+        </div>
+      )}
+
+      {card && card.parts.length > 0 && (
         <ul className="parts">
-          {tok.m.map((m, i) => (
+          {card.parts.map((p, i) => (
             <li key={i}>
-              <b lang={lang}>{m.f}</b> — {m.d}
+              <b lang={lang}>{p.form}</b> — {p.label}
+              {p.kb && (
+                <details className="part-kb">
+                  <summary>{p.kb.title}</summary>
+                  <GrammarBlock g={p.kb} lang={lang} />
+                </details>
+              )}
             </li>
           ))}
         </ul>
       )}
 
-      <div className="meaning">
-        {!lookup && !lookupErr && <span className="muted">Ищу перевод…</span>}
-        {lookup?.translation && <div className="ru">{lookup.translation}</div>}
-        {ru.length > 0 && <div>{ru.join("; ")}</div>}
-        {en.length > 0 && <div className="muted small">{en.slice(0, 4).join("; ")}</div>}
-        {lookup && !lookup.translation && ru.length === 0 && en.length === 0 && (
-          <span className="muted">{lookup.error ?? "Перевод не найден"}</span>
-        )}
-        {lookupErr && <span className="error small">{lookupErr}</span>}
-      </div>
+      {card && card.kanji.length > 0 && (
+        <div className="kanji-list">
+          {card.kanji.map((k) => (
+            <div className="kanji-chip" key={k.literal}>
+              <span className="lit" lang={lang}>{k.literal}</span>
+              {(k.meanings_ru.length ? k.meanings_ru : k.meanings_en).slice(0, 3).join(", ")}
+              <div className="muted">
+                {k.on.length > 0 && <span lang="ja">{k.on.slice(0, 2).join("・")} </span>}
+                {k.kun.length > 0 && <span lang="ja">{k.kun.slice(0, 2).join("・")}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {card?.notice && <p className="notice">{card.notice}</p>}
 
       <div className="actions">
-        <button className="btn primary small" onClick={onSave} disabled={saved}>
-          {saved ? "В словаре" : "Сохранить в словарь"}
-        </button>
+        {card?.kind !== "grammar" && (
+          <button className="btn primary small" onClick={onSave} disabled={saved || !canSave}>
+            {saved ? "В словаре" : "Сохранить в словарь"}
+          </button>
+        )}
         <button className="btn ghost small" onClick={onSentence}>Предложение</button>
         <button className="btn ghost small" onClick={onParagraph}>Абзац</button>
       </div>
@@ -212,7 +289,8 @@ export default function Reader() {
   const [saved, setSaved] = useState<Set<string>>(new Set());
 
   const [sel, setSel] = useState<Sel | null>(null);
-  const [lookup, setLookup] = useState<LookupOut | null>(null);
+  const [card, setCard] = useState<LookupCard | null>(null);
+  const navigate = useNavigate();
   const [lookupErr, setLookupErr] = useState("");
 
   const [explain, setExplain] = useState(true);
@@ -265,11 +343,11 @@ export default function Reader() {
     const t = p?.tokens[sel.ti];
     if (!t) return;
     let cancelled = false;
-    setLookup(null);
+    setCard(null);
     setLookupErr("");
     api
-      .lookup(book.lang, t.l ?? t.s, t.s, sentenceAt(p.tokens, sel.ti, book.lang))
-      .then((r) => !cancelled && setLookup(r))
+      .lookup(book.lang, t, sentenceAt(p.tokens, sel.ti, book.lang))
+      .then((r) => !cancelled && setCard(r))
       .catch((e) => !cancelled && setLookupErr(errMsg(e)));
     return () => {
       cancelled = true;
@@ -318,13 +396,13 @@ export default function Reader() {
     const p = paras[sel.pi];
     const t = p.tokens[sel.ti];
     const lemma = t.l ?? t.s;
-    const first = lookup?.entries.find((e) => e.ru.length)?.ru[0] ?? lookup?.translation ?? lookup?.entries[0]?.en[0] ?? null;
+    const first = card?.translation ?? card?.entries[0]?.en[0] ?? null;
     try {
       await api.addVocab({
         lang: book.lang,
         word: lemma,
         surface: t.s,
-        reading: (book.lang === "ja" ? t.r : t.ro) || null,
+        reading: (card?.reading ?? (book.lang === "ja" ? t.r : t.ro)) || null,
         translation: first,
         context: sentenceAt(p.tokens, sel.ti, book.lang),
         book_id: book.id,
@@ -347,6 +425,25 @@ export default function Reader() {
         <header className="book-head">
           <Link to="/" className="linklike">← Библиотека</Link>
           <h1>{book.title}</h1>
+          {book.is_owner && (
+            <div className="owner-tools small muted">
+              Разбор слов, имён и форм улучшился?{" "}
+              <button
+                className="linklike"
+                onClick={async () => {
+                  if (!confirm("Заново разобрать текст книги? Это займёт некоторое время.")) return;
+                  try {
+                    await api.reprocessBook(book.id);
+                    navigate("/");
+                  } catch (e) {
+                    setError(errMsg(e));
+                  }
+                }}
+              >
+                Переобработать книгу
+              </button>
+            </div>
+          )}
         </header>
         {paras.map((p, pi) => (
           <Paragraph
@@ -375,7 +472,7 @@ export default function Reader() {
           <WordCard
             tok={tok}
             lang={book.lang}
-            lookup={lookup}
+            card={card}
             lookupErr={lookupErr}
             saved={saved.has(tok.l ?? "")}
             onSave={saveWord}

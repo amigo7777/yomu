@@ -4,6 +4,7 @@ from kiwipiepy import Kiwi
 from korean_romanizer.romanizer import Romanizer
 
 from .grammar import KO_TAG, ko_morph_label
+from .jamo import norm_jamo
 
 _kiwi = Kiwi()
 _WORD = re.compile(r"[0-9A-Za-z가-힣ㄱ-ㅎㅏ-ㅣ]+")
@@ -50,11 +51,17 @@ def analyze(text: str) -> list[dict]:
             out.append({"s": word, "t": "x"})
             continue
         head = _tag(ms[0].tag)
-        out.append({
+        tok = {
             "s": word, "t": "w", "l": _lemma(ms, word), "r": "", "ro": _romanize(word),
             "p": head, "pl": KO_TAG.get(head, head),
-            "m": [{"f": t.form, "p": _tag(t.tag), "d": ko_morph_label(t.form, _tag(t.tag))} for t in ms],
-        })
+            "m": [
+                {"f": norm_jamo(t.form), "p": _tag(t.tag), "d": ko_morph_label(norm_jamo(t.form), _tag(t.tag))}
+                for t in ms
+            ],
+        }
+        if head == "NNP":
+            tok["n"] = "proper"
+        out.append(tok)
     if pos < len(text):
         out.append({"s": text[pos:], "t": "x"})
     return out

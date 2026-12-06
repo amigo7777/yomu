@@ -34,6 +34,17 @@ def _mergeable(prev_head: str, m: dict) -> bool:
     return m["pos"] == "動詞" and m["pos2"] == "非自立可能"
 
 
+def _name_kind(head: dict) -> str | None:
+    """Тип собственного имени по UniDic: 名詞-固有名詞-(人名|地名|…)-(姓|名|国|…)."""
+    if head["pos"] != "名詞" or head["pos2"] != "固有名詞":
+        return None
+    if head["pos3"] == "人名":
+        return {"姓": "surname", "名": "given"}.get(head["pos4"], "person")
+    if head["pos3"] == "地名":
+        return "place"
+    return "proper"
+
+
 def _build(ms: list[dict]) -> dict:
     head = ms[0]
     hira = roma = ""
@@ -41,11 +52,15 @@ def _build(ms: list[dict]) -> dict:
         h, r = _read(m["f"], m["pos"])
         hira += h
         roma += r
-    return {
+    tok = {
         "s": "".join(m["f"] for m in ms), "t": "w", "l": head["lemma"], "r": hira, "ro": roma,
         "p": head["pos"], "pl": JA_POS.get(head["pos"], head["pos"]),
-        "m": [{"f": m["f"], "p": m["pos"], "d": ja_morph_label(m)} for m in ms],
+        "m": [{"f": m["f"], "p": m["pos"], "l": m["lemma"], "d": ja_morph_label(m)} for m in ms],
     }
+    kind = _name_kind(head)
+    if kind:
+        tok["n"] = kind
+    return tok
 
 
 def analyze(text: str) -> list[dict]:
@@ -76,7 +91,8 @@ def analyze(text: str) -> list[dict]:
             continue
         lemma = (_f(feat, "orthBase") or _f(feat, "lemma") or s).split("-")[0]
         m = {
-            "f": s, "pos": pos1, "pos2": _f(feat, "pos2") or "", "lemma": lemma,
+            "f": s, "pos": pos1, "pos2": _f(feat, "pos2") or "", "pos3": _f(feat, "pos3") or "",
+            "pos4": _f(feat, "pos4") or "", "lemma": lemma,
             "cform": _f(feat, "cForm"),
         }
         if cur and _mergeable(cur[0]["pos"], m):

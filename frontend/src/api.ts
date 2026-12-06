@@ -1,5 +1,5 @@
 export type Lang = "ja" | "ko";
-export type Morph = { f: string; p: string; d: string };
+export type Morph = { f: string; p: string; d: string; l?: string };
 export type Token = {
   s: string;
   t: "w" | "x";
@@ -8,6 +8,7 @@ export type Token = {
   ro?: string;
   p?: string;
   pl?: string;
+  n?: string;
   m?: Morph[];
 };
 export type Para = { idx: number; text: string; tokens: Token[] };
@@ -40,12 +41,43 @@ export type TranslateOut = {
   explained: boolean;
   words: WordInfo[];
 };
-export type LookupOut = {
-  word: string;
-  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null }[];
-  translation: string | null;
+export type GrammarView = {
+  title: string;
+  explanation: string;
+  examples: { src: string; ru: string }[];
+  level: string | null;
+  kind: string;
+};
+export type KanjiView = {
+  literal: string;
+  meanings_en: string[];
+  meanings_ru: string[];
+  on: string[];
+  kun: string[];
+  strokes: number | null;
+};
+export type LookupCard = {
+  kind: "word" | "grammar" | "name";
   source: string | null;
-  error: string | null;
+  trust: "curated" | "dictionary" | "auto";
+  title: string;
+  lemma: string;
+  reading: string | null;
+  romanization: string | null;
+  pos: string | null;
+  translation: string | null;
+  level: string | null;
+  grammar: GrammarView | null;
+  name: {
+    kinds: string[];
+    translit: string | null;
+    alternatives: { reading: string; translit: string }[];
+    guessed: boolean;
+  } | null;
+  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null }[];
+  parts: { form: string; label: string; kb: GrammarView | null }[];
+  kanji: KanjiView[];
+  notice: string | null;
 };
 export type VocabItem = {
   id: number;
@@ -127,14 +159,13 @@ export const api = {
   },
   patchBook: (id: number, patch: { title?: string; visibility?: Book["visibility"] }) =>
     request<Book>(`/books/${id}`, { method: "PATCH", ...json(patch) }),
+  reprocessBook: (id: number) => request<Book>(`/books/${id}/reprocess`, { method: "POST" }),
   deleteBook: (id: number) => request<void>(`/books/${id}`, { method: "DELETE" }),
   paragraphs: (id: number, offset: number, limit: number) =>
     request<Para[]>(`/books/${id}/paragraphs?offset=${offset}&limit=${limit}`),
 
-  lookup: (lang: Lang, word: string, surface: string, context: string) =>
-    request<LookupOut>(
-      `/lookup?lang=${lang}&word=${encodeURIComponent(word)}&surface=${encodeURIComponent(surface)}&context=${encodeURIComponent(context.slice(0, 400))}`,
-    ),
+  lookup: (lang: Lang, token: Token, context: string) =>
+    request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: context.slice(0, 400) }) }),
   translate: (lang: Lang, text: string, explain: boolean) =>
     request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain }) }),
 
