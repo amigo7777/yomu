@@ -1,4 +1,6 @@
-from sqlalchemy import Index, Integer, String, Text, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import DateTime, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -45,3 +47,25 @@ class KanjiEntry(Base):
     kun_readings: Mapped[list] = mapped_column(JSONB, default=list)
     strokes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     grade: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Enrichment(Base):
+    """Русские значения слов и иероглифов, сгенерированные моделью (scripts/enrich.py).
+
+    status: auto — не проверено человеком; reviewed — проверено или исправлено; rejected — отклонено, не показывается.
+    """
+
+    __tablename__ = "enrichments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # word | kanji
+    lang: Mapped[str] = mapped_column(String(8))
+    key: Mapped[str] = mapped_column(String(100))
+    reading: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    ru: Mapped[list] = mapped_column(JSONB, default=list)
+    confidence: Mapped[str] = mapped_column(String(8), default="medium")
+    status: Mapped[str] = mapped_column(String(16), default="auto")
+    model: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("kind", "lang", "key", name="uq_enrich_kind_lang_key"),)

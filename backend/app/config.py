@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
 
+    # обогащение словаря русскими значениями (scripts/enrich.py)
+    enrich_provider: str = "claude"  # claude | openai (любой OpenAI-совместимый сервер, например локальная модель)
+    enrich_model: str = ""  # пусто: для claude берётся anthropic_model
+    enrich_base_url: str = "http://localhost:8000/v1"
+    enrich_api_key: str = ""
+
     cors_origins: str = "http://localhost:8080,http://localhost:5173"
     max_upload_mb: int = 100
 
