@@ -75,6 +75,19 @@ docker compose exec api python -m scripts.enrich sample --kind kanji          # 
 Версия промпта хранится в записи (`prompt_version`), поэтому после изменения промпта можно перегенерировать (`--redo`);
 проверенные человеком записи при этом не затираются.
 
+### Сравнение моделей
+
+`compare` прогоняет текущую модель (из `.env`) по одному и тому же набору слов и пишет CSV, ничего не меняя в базе.
+Запустите его по разу на каждой модели и сравните файлы:
+
+```
+docker compose exec api python -m scripts.enrich compare --lang ja --levels N5,N4,N3 --size 100 --out /tmp/cmp_qwen.csv
+# поменяйте ENRICH_PROVIDER / ENRICH_MODEL в .env, docker compose up -d, и повторите с другим --out
+```
+
+Уровни слов (`--levels`) берутся из `dict_entries.level`. Если списка уровней нет, преобразуйте его скриптом
+`scripts.convert_levels` и импортируйте через `scripts.import_levels`.
+
 ## Что пока не сделано
 
 Обогащение слов из конкретной книги (сейчас только слова с уровнем), устойчивые фразы и грамматические конструкции из нескольких слов,
