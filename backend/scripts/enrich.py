@@ -22,9 +22,11 @@ from app.kb.models import Enrichment, KanjiEntry
 from app.models import DictEntry
 
 
-def _word_items(db, lang: str, limit: int, redo: bool, random: bool) -> list[dict]:
+def _word_items(db, lang: str, limit: int, redo: bool, random: bool, any_level: bool = False) -> list[dict]:
     done = set(db.scalars(select(Enrichment.key).where(Enrichment.kind == "word", Enrichment.lang == lang)))
-    q = select(DictEntry).where(DictEntry.lang == lang, DictEntry.level.is_not(None))
+    q = select(DictEntry).where(DictEntry.lang == lang)
+    if not any_level:
+        q = q.where(DictEntry.level.is_not(None))
     q = q.order_by(func.random() if random else DictEntry.level, DictEntry.id)
     grouped: dict[str, dict] = {}
     for e in db.scalars(q):
@@ -85,9 +87,16 @@ def _run(args, limit: int, random: bool) -> list[str]:
         if kind == "kanji":
             items = _kanji_items(db, limit, args.redo, random)
         else:
-            items = _word_items(db, args.lang, limit, args.redo, random)
+            items = _word_items(db, args.lang, limit, args.redo, random, args.all)
         if not items:
-            print("Нечего обогащать: все подходящие записи уже обработаны или в словаре нет английских значений.")
+            total = db.scalar(select(func.count()).select_from(DictEntry).where(DictEntry.lang == args.lang))
+            leveled = db.scalar(select(func.count()).select_from(DictEntry).where(
+                DictEntry.lang == args.lang, DictEntry.level.is_not(None)))
+            print(f"Нечего обогащать. В словаре ({args.lang}) записей: {total}, из них с уровнем JLPT/TOPIK: {leveled}.")
+            if not total:
+                print("Словарь пуст: сначала импортируйте JMdict (scripts.import_jmdict).")
+            elif not leveled and kind == "word" and not args.all:
+                print("Уровни не проставлены: импортируйте их (scripts.import_levels) или запустите с флагом --all.")
             return saved
         est = core.estimate(kind, args.lang, items, args.batch_size)
         print(f"К обработке: {est['items']} ({est['batches']} запросов, ≈{est['input_tokens']} входных и "
@@ -166,6 +175,7 @@ def main() -> None:
         if name != "export":
             p.add_argument("--batch-size", type=int, default=25)
             p.add_argument("--dry-run", action="store_true", help="только оценить объём, модель не вызывать")
+            p.add_argument("--all", action="store_true", help="брать и слова без уровня (если уровни не импортированы)")
             p.add_argument("--redo", action="store_true", help="перегенерировать уже обработанные (проверенные не трогает)")
         if name == "sample":
             p.add_argument("--size", type=int, default=150)
