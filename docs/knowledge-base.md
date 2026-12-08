@@ -69,7 +69,7 @@ docker compose exec api python -m scripts.enrich run --lang ja --limit 2000   # 
 docker compose exec api python -m scripts.enrich sample --kind kanji          # то же для иероглифов
 ```
 
-Слова берутся из `dict_entries` с проставленным уровнем (JLPT/TOPIK), у которых ещё нет русских значений; для работы нужно
+Слова берутся из `dict_entries` с проставленным уровнем (флаг `--all` снимает это ограничение, но тогда в выборку попадают и редкие слова) (JLPT/TOPIK), у которых ещё нет русских значений; для работы нужно
 импортировать JMdict и уровни (`import_jmdict`, `import_levels`), для иероглифов ещё `import_kanjidic`.
 Модель можно заменить на локальную с OpenAI-совместимым API: `ENRICH_PROVIDER=openai`, `ENRICH_BASE_URL`, `ENRICH_MODEL`.
 Версия промпта хранится в записи (`prompt_version`), поэтому после изменения промпта можно перегенерировать (`--redo`);
