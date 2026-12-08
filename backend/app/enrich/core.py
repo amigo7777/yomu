@@ -8,6 +8,7 @@ import re
 
 PROMPT_VERSION = "v1"
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
+FOREIGN = re.compile(r"[A-Za-z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")  # латиница, кана, иероглифы, хангыль
 CONFIDENCE = ("high", "medium", "low")
 MAX_RU_ITEMS = 4
 MAX_RU_LEN = 60
@@ -90,24 +91,27 @@ def validate_entry(raw: dict) -> dict:
     if not isinstance(ru_raw, list):
         raise ValueError('поле "ru" не список')
     ru: list[str] = []
-    for v in ru_raw:
-        if not isinstance(v, str):
+    for item in ru_raw:
+        if not isinstance(item, str):
             raise ValueError('в "ru" не строка')
-        v = v.strip().strip("«»\"'").strip()
-        if v and v.lower() not in (x.lower() for x in ru):
-            ru.append(v)
+        for v in re.split(r"[;|]", item):  # модель иногда склеивает несколько значений в одну строку
+            v = v.strip().strip("«»\"'").strip()
+            if v and v.lower() not in (x.lower() for x in ru):
+                ru.append(v)
     ru = ru[:MAX_RU_ITEMS]
     for v in ru:
         if len(v) > MAX_RU_LEN:
             raise ValueError(f"слишком длинное значение: {v[:20]}…")
         if not CYRILLIC.search(v):
             raise ValueError(f"значение без кириллицы: {v}")
+        if FOREIGN.search(v):
+            raise ValueError(f"в значении латиница или иероглифы: {v}")
     conf = raw.get("confidence")
     note = raw.get("note")
     return {
         "ru": ru,
         "confidence": conf if conf in CONFIDENCE else "medium",
-        "note": note.strip()[:MAX_NOTE_LEN] if isinstance(note, str) else "",
+        "note": note.strip()[:MAX_NOTE_LEN] if isinstance(note, str) and not FOREIGN.search(note) else "",
     }
 
 

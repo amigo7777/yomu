@@ -42,6 +42,16 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(ok["2"]["confidence"], "medium")
         self.assertEqual(ok["2"]["note"], "")
 
+    def test_mixed_script_rejected_and_joined_values_split(self):
+        text = json.dumps([
+            {"id": "1", "ru": ["бizarre убийство"], "confidence": "high", "note": ""},
+            {"id": "2", "ru": ["отпор; сарказм | перехват"], "confidence": "high", "note": "这里是中文"},
+        ], ensure_ascii=False)
+        ok, failed = core.parse_response(text, ["1", "2"])
+        self.assertIn("латиница", failed["1"])
+        self.assertEqual(ok["2"]["ru"], ["отпор", "сарказм", "перехват"])
+        self.assertEqual(ok["2"]["note"], "")
+
     def test_garbage(self):
         ok, failed = core.parse_response("извините, не могу", ["1"])
         self.assertEqual(ok, {})
