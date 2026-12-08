@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..models import DictEntry
 from ..nlp.jamo import norm_jamo
 from . import translit
-from .models import GrammarItem, KanjiEntry, NameEntry
+from .models import Enrichment, GrammarItem, KanjiEntry, NameEntry
 
 _KANJI = re.compile(r"[\u3400-\u9fff々]")
 _KATAKANA = re.compile(r"^[\u30a0-\u30ff]+$")
@@ -74,14 +74,30 @@ def _parts(db: Session, lang: str, tok: dict) -> list[dict]:
     return out
 
 
+def _enriched(db: Session, kind: str, lang: str, keys: list[str]) -> dict[str, Enrichment]:
+    """Значения, сгенерированные моделью. Проверенные человеком важнее, отклонённые и пустые не берём."""
+    rows = db.scalars(
+        select(Enrichment).where(
+            Enrichment.kind == kind, Enrichment.lang == lang, Enrichment.key.in_(keys), Enrichment.status != "rejected"
+        )
+    ).all()
+    out: dict[str, Enrichment] = {}
+    for r in rows:
+        if r.ru and (r.key not in out or r.status == "reviewed"):
+            out[r.key] = r
+    return out
+
+
 def _kanji(db: Session, text: str) -> list[dict]:
     chars = list(dict.fromkeys(_KANJI.findall(text)))[:8]
     if not chars:
         return []
     rows = {r.literal: r for r in db.scalars(select(KanjiEntry).where(KanjiEntry.literal.in_(chars)))}
+    gen = _enriched(db, "kanji", "ja", chars)
     return [
         {
-            "literal": c, "meanings_en": rows[c].meanings_en[:4], "meanings_ru": rows[c].meanings_ru[:4],
+            "literal": c, "meanings_en": rows[c].meanings_en[:4],
+            "meanings_ru": (rows[c].meanings_ru or (gen[c].ru if c in gen else []))[:4],
             "on": rows[c].on_readings[:4], "kun": rows[c].kun_readings[:4], "strokes": rows[c].strokes,
         }
         for c in chars if c in rows
@@ -175,6 +191,15 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
     ru = [g for e in card["entries"] for g in e["ru"]]
     if ru:
         card.update(translation="; ".join(ru[:3]), source="jmdict", trust="dictionary")
+        return card
+
+    gen = _enriched(db, "word", lang, heads)
+    hit = next((gen[h] for h in heads if h in gen), None)
+    if hit:
+        reviewed = hit.status == "reviewed"
+        card.update(translation="; ".join(hit.ru[:3]), source="enrich", trust="curated" if reviewed else "auto")
+        if not reviewed:
+            card["notice"] = "Русское значение сгенерировано моделью по английскому словарю и может быть неточным."
         return card
 
     # неизвестное слово, написанное катаканой: чаще всего имя или заимствование, машинный перевод тут вреден

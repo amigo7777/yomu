@@ -48,7 +48,34 @@ docker compose exec api python -m scripts.import_kanjidic /tmp/kanjidic2.xml.gz
 
 Тексты справочника написаны мной и не проходили проверку носителем языка. Перед публикацией их стоит просмотреть.
 
+## Обогащение: русские значения слов и иероглифов
+
+В JMdict и KANJIDIC2 значения английские. Скрипт `scripts/enrich.py` просит модель дать короткие русские значения
+на основе этих английских и кладёт их в таблицу `enrichments`. В карточке такое значение идёт после словаря (шаг 3 цепочки):
+- `status = auto`: показывается с пометкой «сгенерировано моделью, возможна неточность» (доверие «Автоматически»);
+- `status = reviewed`: проверено человеком, показывается как «Справочник»;
+- `status = rejected`: не показывается.
+
+Для иероглифов значения подставляются, только если `meanings_ru` в `kanji_entries` пуст.
+
+Пробная выборка и проверка (нужен `ANTHROPIC_API_KEY` в `.env`, ключ в репозиторий не коммитьте):
+
+```
+docker compose exec api python -m scripts.enrich sample --lang ja --dry-run   # оценка объёма, без вызова модели
+docker compose exec api python -m scripts.enrich sample --lang ja             # 150 слов -> /tmp/enrich_sample.csv
+# в CSV заполните verdict (ok / bad) и при необходимости corrected_ru (несколько значений через | )
+docker compose exec api python -m scripts.enrich import-review /tmp/enrich_sample.csv
+docker compose exec api python -m scripts.enrich run --lang ja --limit 2000   # основная партия, можно прерывать
+docker compose exec api python -m scripts.enrich sample --kind kanji          # то же для иероглифов
+```
+
+Слова берутся из `dict_entries` с проставленным уровнем (JLPT/TOPIK), у которых ещё нет русских значений; для работы нужно
+импортировать JMdict и уровни (`import_jmdict`, `import_levels`), для иероглифов ещё `import_kanjidic`.
+Модель можно заменить на локальную с OpenAI-совместимым API: `ENRICH_PROVIDER=openai`, `ENRICH_BASE_URL`, `ENRICH_MODEL`.
+Версия промпта хранится в записи (`prompt_version`), поэтому после изменения промпта можно перегенерировать (`--redo`);
+проверенные человеком записи при этом не затираются.
+
 ## Что пока не сделано
 
-Русские значения иероглифов и слов (шаг 2, обогащение), устойчивые фразы и грамматические конструкции из нескольких слов,
+Обогащение слов из конкретной книги (сейчас только слова с уровнем), устойчивые фразы и грамматические конструкции из нескольких слов,
 глоссарий имён книги, кнопка «Неверный перевод», транслитерация корейских имён кириллицей.

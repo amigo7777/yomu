@@ -19,3 +19,4 @@ pykakasi>=2.2
 kiwipiepy>=0.17
 korean-romanizer>=0.25
 anthropic>=0.40
+httpx>=0.27
