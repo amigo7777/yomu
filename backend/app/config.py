@@ -17,8 +17,8 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me"
     jwt_days: int = 7
 
-    translation_provider: str = "nllb"  # nllb | madlad | claude
-    translation_fallback: str = ""  # запасной переводчик (nllb | madlad | пусто): включается при ошибке или зацикливании основного
+    translation_provider: str = "madlad"  # madlad | nllb | claude
+    translation_fallback: str = "nllb"  # запасной переводчик (nllb | madlad | пусто): включается при ошибке или зацикливании основного
     nllb_model: str = "facebook/nllb-200-distilled-600M"
     madlad_model: str = "google/madlad400-3b-mt"
     madlad_quant: str = ""  # "" | 8bit | 4bit
