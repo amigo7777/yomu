@@ -6,7 +6,7 @@
   3. python -m scripts.enrich import-review /tmp/enrich_sample.csv
   4. python -m scripts.enrich run --lang ja --limit 2000   # основная партия (можно прерывать и запускать снова)
 
-Команды: sample, run, export, import-review. Ключ ANTHROPIC_API_KEY берётся из .env.
+Команды: sample, run, export, import-review, compare (сравнение моделей на одном и том же наборе слов). Ключ ANTHROPIC_API_KEY берётся из .env.
 Запуск в Docker:  docker compose exec api python -m scripts.enrich sample --lang ja
 """
 import argparse
@@ -22,12 +22,18 @@ from app.kb.models import Enrichment, KanjiEntry
 from app.models import DictEntry
 
 
-def _word_items(db, lang: str, limit: int, redo: bool, random: bool, any_level: bool = False) -> list[dict]:
+def _word_items(db, lang: str, limit: int, redo: bool, random: bool, any_level: bool = False,
+                levels: list[str] | None = None, stable: bool = False) -> list[dict]:
     done = set(db.scalars(select(Enrichment.key).where(Enrichment.kind == "word", Enrichment.lang == lang)))
     q = select(DictEntry).where(DictEntry.lang == lang)
-    if not any_level:
+    if levels:
+        q = q.where(DictEntry.level.in_(levels))
+    elif not any_level:
         q = q.where(DictEntry.level.is_not(None))
-    q = q.order_by(func.random() if random else DictEntry.level, DictEntry.id)
+    if stable:  # один и тот же набор слов при каждом запуске (для сравнения моделей)
+        q = q.order_by(func.md5(DictEntry.headword), DictEntry.id)
+    else:
+        q = q.order_by(func.random() if random else DictEntry.level, DictEntry.id)
     grouped: dict[str, dict] = {}
     for e in db.scalars(q):
         if (e.glosses or {}).get("ru"):
@@ -77,6 +83,42 @@ def _save(db, kind, lang, items, ok, failed, model, redo):
         print(f"  пропущено {rid}: {err}", file=sys.stderr)
 
 
+def _levels(args) -> list[str] | None:
+    raw = getattr(args, "levels", None)
+    return [x.strip().upper() for x in raw.split(",") if x.strip()] if raw else None
+
+
+def _compare(args) -> None:
+    """Прогон текущей модели по фиксированному набору слов без записи в базу. Для сравнения моделей."""
+    from app.enrich import llm
+
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        items = _word_items(db, args.lang, args.size, True, False, args.all, _levels(args), stable=True)
+    if not items:
+        sys.exit("Нет слов: проверьте, что импортированы JMdict и уровни (или добавьте --all).")
+    complete, model = llm.make_complete(), llm.model_name()
+    by_id = {it["id"]: it for it in items}
+    rows = []
+    for i, chunk in enumerate(core.batches(items, args.batch_size), 1):
+        ok, failed = core.enrich_batch(complete, "word", args.lang, chunk)
+        print(f"пачка {i}: готово {len(ok)}, ошибок {len(failed)}")
+        for it in chunk:
+            v = ok.get(it["id"])
+            e = (by_id[it["id"]]["entries"] or [{}])[0]
+            rows.append({
+                "key": it["key"], "reading": e.get("reading") or "", "level": it.get("level") or "",
+                "english": "; ".join((e.get("en") or [])[:6]), "model": model,
+                "ru": " | ".join(v["ru"]) if v else "", "confidence": v["confidence"] if v else "",
+                "note": v["note"] if v else "", "error": failed.get(it["id"], ""),
+            })
+    with open(args.out, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    print(f"Модель {model}: {len(rows)} слов -> {args.out} (в базу ничего не записано)")
+
+
 def _run(args, limit: int, random: bool) -> list[str]:
     from app.enrich import llm
 
@@ -87,7 +129,8 @@ def _run(args, limit: int, random: bool) -> list[str]:
         if kind == "kanji":
             items = _kanji_items(db, limit, args.redo, random)
         else:
-            items = _word_items(db, args.lang, limit, args.redo, random, args.all)
+            items = _word_items(db, args.lang, limit, args.redo, random, args.all, _levels(args),
+                                getattr(args, "cmd", "") == "compare")
         if not items:
             total = db.scalar(select(func.count()).select_from(DictEntry).where(DictEntry.lang == args.lang))
             leveled = db.scalar(select(func.count()).select_from(DictEntry).where(
@@ -168,11 +211,12 @@ def _import_review(path: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("sample", "run", "export"):
+    for name in ("sample", "run", "export", "compare"):
         p = sub.add_parser(name)
         p.add_argument("--lang", default="ja", choices=["ja", "ko"])
         p.add_argument("--kind", default="word", choices=["word", "kanji"])
         if name != "export":
+            p.add_argument("--levels", help="только эти уровни, например N5,N4,N3 (или TOPIK1,TOPIK2)")
             p.add_argument("--batch-size", type=int, default=25)
             p.add_argument("--dry-run", action="store_true", help="только оценить объём, модель не вызывать")
             p.add_argument("--all", action="store_true", help="брать и слова без уровня (если уровни не импортированы)")
@@ -180,6 +224,9 @@ def main() -> None:
         if name == "sample":
             p.add_argument("--size", type=int, default=150)
             p.add_argument("--out", default="/tmp/enrich_sample.csv")
+        if name == "compare":
+            p.add_argument("--size", type=int, default=100)
+            p.add_argument("--out", default="/tmp/enrich_compare.csv")
         if name == "run":
             p.add_argument("--limit", type=int, default=500)
         if name == "export":
@@ -193,6 +240,9 @@ def main() -> None:
         return
     if args.cmd == "export":
         print(f"Выгружено строк: {_export(args.out, args.kind, args.lang)} → {args.out}")
+        return
+    if args.cmd == "compare":
+        _compare(args)
         return
     if args.kind == "kanji" and args.lang != "ja":
         sys.exit("Иероглифы есть только для японского")
