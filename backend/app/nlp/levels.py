@@ -23,3 +23,21 @@ def rank(lang: str, level: str) -> int:
 def hardest(lang: str, levels: list[str]) -> str | None:
     levels = [l for l in levels if l]
     return max(levels, key=lambda l: rank(lang, l)) if levels else None
+
+
+def _hira(text: str) -> str:
+    return "".join(chr(ord(c) - 0x60) if "\u30a1" <= c <= "\u30f6" else c for c in text)
+
+
+def match_reading(candidates: list[str | None], reading: str | None) -> list[int]:
+    """Индексы записей словаря, чьё чтение совпадает с чтением из списка уровней.
+
+    Нужно, чтобы уровень получала нужная омонимичная запись (認める: みとめる, а не したためる).
+    В списке может быть несколько чтений через «・», «、», «/», «;». Нет совпадений — пустой список.
+    """
+    import re
+
+    wanted = {_hira(r.strip()) for r in re.split(r"[・、,;/／]", reading or "") if r.strip()}
+    if not wanted:
+        return []
+    return [i for i, c in enumerate(candidates) if c and _hira(c.strip()) in wanted]
