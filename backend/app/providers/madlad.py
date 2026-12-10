@@ -3,9 +3,14 @@ import logging
 import threading
 
 from ..config import settings
+from ..nlp import textcheck
 from ..nlp.common import split_sentences
 
 log = logging.getLogger(__name__)
+
+
+class DegenerateOutput(RuntimeError):
+    """Модель зациклилась, и повтор со штрафом за повторы не помог."""
 
 
 class MadladTranslator:
@@ -15,6 +20,8 @@ class MadladTranslator:
     """
 
     name = "madlad"
+    # True, когда есть запасной переводчик: тогда лучше отдать ему текст, чем показывать обрезанный перевод
+    raise_on_degenerate = False
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -61,33 +68,48 @@ class MadladTranslator:
         self._model = model.eval()
         log.info("MADLAD загружен: device=%s dtype=%s quant=%s", self._device, dtype, quant or "нет")
 
-    def _run(self, text: str, beams: int) -> str:
+    def _run(self, text: str, beams: int, strict: bool = False) -> str:
         import torch
 
         ids = self._tok(f"<2ru> {text}", return_tensors="pt", truncation=True, max_length=400).input_ids
         ids = ids.to(self._model.device)
+        kwargs = dict(max_new_tokens=textcheck.token_budget(ids.shape[1]), num_beams=beams)
+        if strict:  # второй заход, если первый зациклился
+            kwargs.update(no_repeat_ngram_size=3, repetition_penalty=1.2)
         with torch.no_grad():
-            out = self._model.generate(input_ids=ids, max_new_tokens=400, num_beams=beams)
+            out = self._model.generate(input_ids=ids, **kwargs)
         return self._tok.decode(out[0], skip_special_tokens=True)
 
-    def _safe_run(self, text: str) -> str:
+    def _safe_run(self, text: str, strict: bool = False) -> str:
         import torch
 
         try:
-            return self._run(text, 4)
+            return self._run(text, 4, strict)
         except torch.cuda.OutOfMemoryError:
             log.warning("Не хватило видеопамяти, повтор без beam search")
             gc.collect()
             torch.cuda.empty_cache()
-            return self._run(text, 1)
+            return self._run(text, 1, strict)
+
+    def _sentence(self, text: str) -> str:
+        out = self._safe_run(text)
+        if not textcheck.looks_degenerate(out, text):
+            return out
+        log.warning("MADLAD зациклился, повтор с ограничением повторов: %.60s", text)
+        out = self._safe_run(text, strict=True)
+        if not textcheck.looks_degenerate(out, text):
+            return out
+        if self.raise_on_degenerate:
+            raise DegenerateOutput(text[:60])
+        return textcheck.collapse_repeats(out)
 
     def translate(self, text: str, lang: str) -> str:
         with self._lock:
             self._load()
             sentences = split_sentences(text, lang) or [text]
-            return " ".join(self._safe_run(s) for s in sentences)
+            return " ".join(self._sentence(s) for s in sentences)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         with self._lock:
             self._load()
-            return self._safe_run(word)
+            return self._sentence(word)

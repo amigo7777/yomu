@@ -1,6 +1,7 @@
 import threading
 
 from ..config import settings
+from ..nlp import textcheck
 from ..nlp.common import split_sentences
 
 _CODES = {"ja": "jpn_Jpan", "ko": "kor_Hang"}
@@ -44,7 +45,7 @@ class NllbTranslator:
             out = self._model.generate(
                 **inputs,
                 forced_bos_token_id=self._tok.convert_tokens_to_ids("rus_Cyrl"),
-                max_new_tokens=400,
+                max_new_tokens=textcheck.token_budget(inputs["input_ids"].shape[1]),
                 num_beams=beams,
             )
         return self._tok.batch_decode(out, skip_special_tokens=True)[0]
@@ -53,7 +54,7 @@ class NllbTranslator:
         with self._lock:
             self._load()
             sentences = split_sentences(text, lang) or [text]
-            return " ".join(self._run(s, lang, 4) for s in sentences)
+            return " ".join(textcheck.collapse_repeats(self._run(s, lang, 4)) for s in sentences)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         with self._lock:

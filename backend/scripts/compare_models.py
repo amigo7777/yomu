@@ -10,6 +10,8 @@ import gc
 import sys
 import time
 
+from app.nlp.textcheck import looks_degenerate
+
 
 def run(provider, lang: str, lines: list[str]) -> tuple[list[str], float, float]:
     import torch
@@ -57,7 +59,12 @@ def main(lang: str, path: str) -> None:
     for i, src in enumerate(lines):
         print(f"\n### {i + 1}. {src}")
         for name, outs in results.items():
-            print(f"- {name}: {outs[i]}")
+            flag = "  ⚠ повтор или обрыв" if looks_degenerate(outs[i], src) else ""
+            print(f"- {name}: {outs[i]}{flag}")
+    print("\n## Сбои перевода (зацикливание, пустой или слишком длинный ответ)")
+    for name, outs in results.items():
+        bad = sum(looks_degenerate(o, src) for o, src in zip(outs, lines))
+        print(f"- {name}: {bad} из {len(lines)}")
     print("\n## Скорость и память")
     for s in stats:
         print("-", s)
