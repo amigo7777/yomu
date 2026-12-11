@@ -40,8 +40,7 @@ class JapaneseSentenceSegmenterTests(unittest.TestCase):
 
     def test_newline_is_not_a_boundary(self):
         self.assertEqual(
-            self.texts("これは一つの
-文です。次の文です。"),
+            self.texts("これは一つの\n文です。次の文です。"),
             ["これは一つの\n文です。", "次の文です。"],
         )
 
