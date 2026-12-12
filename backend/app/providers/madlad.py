@@ -5,6 +5,7 @@ import threading
 from ..config import settings
 from ..nlp import textcheck
 from ..nlp.common import split_sentences
+from .context_input import japanese_inputs
 
 log = logging.getLogger(__name__)
 
@@ -68,10 +69,13 @@ class MadladTranslator:
         self._model = model.eval()
         log.info("MADLAD загружен: device=%s dtype=%s quant=%s", self._device, dtype, quant or "нет")
 
-    def _run(self, text: str, beams: int, strict: bool = False) -> str:
+    def _run(self, text: str, beams: int, strict: bool = False, *, contextual: bool = False) -> str:
         import torch
 
-        ids = self._tok(f"<2ru> {text}", return_tensors="pt", truncation=True, max_length=400).input_ids
+        ids = self._tok(f"<2ru> {text}", return_tensors="pt",
+                        truncation=not contextual, max_length=400).input_ids
+        if contextual and ids.shape[1] > settings.translation_context_max_tokens:
+            raise ValueError("Context input exceeds token budget")
         ids = ids.to(self._model.device)
         kwargs = dict(max_new_tokens=textcheck.token_budget(ids.shape[1]), num_beams=beams)
         if strict:  # второй заход, если первый зациклился
@@ -80,23 +84,23 @@ class MadladTranslator:
             out = self._model.generate(input_ids=ids, **kwargs)
         return self._tok.decode(out[0], skip_special_tokens=True)
 
-    def _safe_run(self, text: str, strict: bool = False) -> str:
+    def _safe_run(self, text: str, strict: bool = False, *, contextual: bool = False) -> str:
         import torch
 
         try:
-            return self._run(text, 4, strict)
+            return self._run(text, 4, strict, contextual=contextual)
         except torch.cuda.OutOfMemoryError:
             log.warning("Не хватило видеопамяти, повтор без beam search")
             gc.collect()
             torch.cuda.empty_cache()
-            return self._run(text, 1, strict)
+            return self._run(text, 1, strict, contextual=contextual)
 
-    def _sentence(self, text: str) -> str:
-        out = self._safe_run(text)
+    def _sentence(self, text: str, *, contextual: bool = False) -> str:
+        out = self._safe_run(text, contextual=contextual)
         if not textcheck.looks_degenerate(out, text):
             return out
         log.warning("MADLAD зациклился, повтор с ограничением повторов: %.60s", text)
-        out = self._safe_run(text, strict=True)
+        out = self._safe_run(text, strict=True, contextual=contextual)
         if not textcheck.looks_degenerate(out, text):
             return out
         if self.raise_on_degenerate:
@@ -106,6 +110,11 @@ class MadladTranslator:
     def translate(self, text: str, lang: str) -> str:
         with self._lock:
             self._load()
+            if lang == "ja" and settings.translation_context_enabled:
+                groups = japanese_inputs(text, lambda s: len(self._tok(
+                    f"<2ru> {s}", truncation=False, add_special_tokens=True
+                ).input_ids))
+                return " ".join(self._sentence(s, contextual=True) for s in groups)
             sentences = split_sentences(text, lang) or [text]
             return " ".join(self._sentence(s) for s in sentences)
 

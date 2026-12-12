@@ -1,0 +1,57 @@
+"""Prepare Japanese model inputs without silently truncating source text."""
+from collections.abc import Callable
+import re
+
+from ..config import settings
+from ..nlp.common import segment_japanese_sentences
+from ..nlp.context import ContextBudgetError, ContextGroupBuilder
+
+
+def _split_long(text: str, count: Callable[[str], int], limit: int) -> list[str]:
+    """Prefer punctuation/whitespace cuts, otherwise use code point boundaries.
+
+    Every emitted slice is checked with the actual tokenizer. No assumption
+    about monotonic token counts is required for correctness.
+    """
+    parts = []
+    while text:
+        if count(text) <= limit:
+            parts.append(text)
+            break
+        end = min(len(text) - 1, limit)
+        while end > 0 and count(text[:end]) > limit:
+            end //= 2
+        if end == 0:
+            raise ContextBudgetError("Cannot fit a source character in input budget")
+        preferred = max((i + 1 for i, c in enumerate(text[:end])
+                         if c in "、，；：,;:" or c.isspace()), default=0)
+        if preferred and preferred >= end // 2 and count(text[:preferred]) <= limit:
+            end = preferred
+        parts.append(text[:end])
+        text = text[end:]
+    return parts
+
+
+def japanese_inputs(text: str, count: Callable[[str], int]) -> list[str]:
+    limit = settings.translation_context_max_tokens
+    builder = ContextGroupBuilder(
+        count, max_tokens=limit,
+        max_sentences=settings.translation_context_max_sentences,
+    )
+    result = []
+    # Blank lines delimit paragraphs; single newlines may be PDF line wraps.
+    for paragraph in re.split(r"\r?\n[^\S\r\n]*\r?\n", text):
+        pending = []
+        def flush():
+            if pending:
+                source = paragraph[pending[0].start:pending[-1].end]
+                result.extend(g.text for g in builder.build(source))
+                pending.clear()
+        for sentence in segment_japanese_sentences(paragraph):
+            if count(sentence.text) > limit:
+                flush()
+                result.extend(_split_long(sentence.text, count, limit))
+            else:
+                pending.append(sentence)
+        flush()
+    return result

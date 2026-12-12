@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +20,9 @@ class Settings(BaseSettings):
 
     translation_provider: str = "madlad"  # madlad | nllb | claude
     translation_fallback: str = "nllb"  # запасной переводчик (nllb | madlad | пусто): включается при ошибке или зацикливании основного
+    translation_context_enabled: bool = True
+    translation_context_max_sentences: int = Field(default=4, ge=1)
+    translation_context_max_tokens: int = Field(default=400, ge=1, le=400)
     nllb_model: str = "facebook/nllb-200-distilled-600M"
     madlad_model: str = "google/madlad400-3b-mt"
     madlad_quant: str = ""  # "" | 8bit | 4bit

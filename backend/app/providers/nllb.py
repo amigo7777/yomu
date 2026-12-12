@@ -3,6 +3,7 @@ import threading
 from ..config import settings
 from ..nlp import textcheck
 from ..nlp.common import split_sentences
+from .context_input import japanese_inputs
 
 _CODES = {"ja": "jpn_Jpan", "ko": "kor_Hang"}
 
@@ -36,11 +37,14 @@ class NllbTranslator:
             model = model.half()
         self._model = model.to(self._device).eval()
 
-    def _run(self, text: str, lang: str, beams: int) -> str:
+    def _run(self, text: str, lang: str, beams: int, *, contextual: bool = False) -> str:
         import torch
 
         self._tok.src_lang = _CODES[lang]
-        inputs = self._tok(text, return_tensors="pt", truncation=True, max_length=400).to(self._device)
+        inputs = self._tok(text, return_tensors="pt", truncation=not contextual,
+                           max_length=400).to(self._device)
+        if contextual and inputs["input_ids"].shape[1] > settings.translation_context_max_tokens:
+            raise ValueError("Context input exceeds token budget")
         with torch.no_grad():
             out = self._model.generate(
                 **inputs,
@@ -53,6 +57,13 @@ class NllbTranslator:
     def translate(self, text: str, lang: str) -> str:
         with self._lock:
             self._load()
+            if lang == "ja" and settings.translation_context_enabled:
+                self._tok.src_lang = _CODES[lang]
+                groups = japanese_inputs(text, lambda s: len(self._tok(
+                    s, truncation=False, add_special_tokens=True
+                ).input_ids))
+                return " ".join(textcheck.collapse_repeats(
+                    self._run(s, lang, 4, contextual=True)) for s in groups)
             sentences = split_sentences(text, lang) or [text]
             return " ".join(textcheck.collapse_repeats(self._run(s, lang, 4)) for s in sentences)
 
