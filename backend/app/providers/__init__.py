@@ -46,6 +46,9 @@ class FallbackTranslator:
     def translate(self, text: str, lang: str) -> str:
         return self._call("translate", text, lang)
 
+    def translate_detailed(self, text: str, lang: str):
+        return self._call("translate_detailed", text, lang)
+
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         return self._call("translate_word", word, lang, context)
 

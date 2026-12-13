@@ -12,6 +12,7 @@ from ..deps import get_current_user
 from ..models import DictEntry, TranslationCache, User
 from ..nlp import grammar, levels
 from ..providers import get_explainer, get_translator
+from ..providers.cache_key import translation_cache_key
 from ..schemas import TranslateIn
 
 log = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
             result["translation"], result["source"] = translator.translate(text, body.lang), translator.name
         return result
 
-    key = f"t:{body.lang}:{int(body.explain and explainer is not None)}:{settings.translation_provider}:{text}"
+    key = translation_cache_key(text, body.lang, body.explain and explainer is not None)
     try:
         return cached(db, key, compute)
     except RuntimeError as e:

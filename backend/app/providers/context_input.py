@@ -4,6 +4,7 @@ import re
 
 from ..config import settings
 from ..nlp.common import segment_japanese_sentences
+from .result import SourceSpan
 from ..nlp.context import ContextBudgetError, ContextGroupBuilder
 
 
@@ -32,7 +33,7 @@ def _split_long(text: str, count: Callable[[str], int], limit: int) -> list[str]
     return parts
 
 
-def japanese_inputs(text: str, count: Callable[[str], int]) -> list[str]:
+def japanese_spans(text: str, count: Callable[[str], int]) -> list[SourceSpan]:
     limit = settings.translation_context_max_tokens
     builder = ContextGroupBuilder(
         count, max_tokens=limit,
@@ -40,18 +41,31 @@ def japanese_inputs(text: str, count: Callable[[str], int]) -> list[str]:
     )
     result = []
     # Blank lines delimit paragraphs; single newlines may be PDF line wraps.
-    for paragraph in re.split(r"\r?\n[^\S\r\n]*\r?\n", text):
+    boundaries = [(0, 0)] + [(m.start(), m.end()) for m in re.finditer(
+        r"\r?\n[^\S\r\n]*\r?\n", text)] + [(len(text), len(text))]
+    for left, right in zip(boundaries, boundaries[1:]):
+        base = left[1]
+        paragraph = text[base:right[0]]
         pending = []
         def flush():
             if pending:
                 source = paragraph[pending[0].start:pending[-1].end]
-                result.extend(g.text for g in builder.build(source))
+                origin = base + pending[0].start
+                result.extend(SourceSpan(g.text, origin + g.start, origin + g.end)
+                              for g in builder.build(source))
                 pending.clear()
         for sentence in segment_japanese_sentences(paragraph):
             if count(sentence.text) > limit:
                 flush()
-                result.extend(_split_long(sentence.text, count, limit))
+                offset = base + sentence.start
+                for part in _split_long(sentence.text, count, limit):
+                    result.append(SourceSpan(part, offset, offset + len(part)))
+                    offset += len(part)
             else:
                 pending.append(sentence)
         flush()
     return result
+
+
+def japanese_inputs(text: str, count: Callable[[str], int]) -> list[str]:
+    return [span.text for span in japanese_spans(text, count)]

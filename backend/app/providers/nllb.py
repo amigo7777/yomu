@@ -2,8 +2,8 @@ import threading
 
 from ..config import settings
 from ..nlp import textcheck
-from ..nlp.common import split_sentences
-from .context_input import japanese_inputs
+from .context_input import japanese_spans
+from .result import TranslationResult, assemble, legacy_spans
 
 _CODES = {"ja": "jpn_Jpan", "ko": "kor_Hang"}
 
@@ -55,17 +55,22 @@ class NllbTranslator:
         return self._tok.batch_decode(out, skip_special_tokens=True)[0]
 
     def translate(self, text: str, lang: str) -> str:
+        return self.translate_detailed(text, lang).translation
+
+    def translate_detailed(self, text: str, lang: str) -> TranslationResult:
         with self._lock:
             self._load()
             if lang == "ja" and settings.translation_context_enabled:
                 self._tok.src_lang = _CODES[lang]
-                groups = japanese_inputs(text, lambda s: len(self._tok(
+                spans = japanese_spans(text, lambda s: len(self._tok(
                     s, truncation=False, add_special_tokens=True
                 ).input_ids))
-                return " ".join(textcheck.collapse_repeats(
-                    self._run(s, lang, 4, contextual=True)) for s in groups)
-            sentences = split_sentences(text, lang) or [text]
-            return " ".join(textcheck.collapse_repeats(self._run(s, lang, 4)) for s in sentences)
+                pairs = ((s, textcheck.collapse_repeats(
+                    self._run(s.text, lang, 4, contextual=True))) for s in spans)
+            else:
+                pairs = ((s, textcheck.collapse_repeats(self._run(s.text, lang, 4)))
+                         for s in legacy_spans(text, lang))
+            return assemble(text, lang, "ru", self.name, settings.nllb_model, pairs)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         with self._lock:
