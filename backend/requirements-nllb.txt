@@ -4,3 +4,4 @@ sentencepiece
 protobuf
 accelerate
 bitsandbytes
+sentence-transformers>=3.4,<6
