@@ -4,8 +4,8 @@ import threading
 
 from ..config import settings
 from ..nlp import textcheck
-from ..nlp.common import split_sentences
-from .context_input import japanese_inputs
+from .context_input import japanese_spans
+from .result import TranslationResult, assemble, legacy_spans
 
 log = logging.getLogger(__name__)
 
@@ -108,15 +108,19 @@ class MadladTranslator:
         return textcheck.collapse_repeats(out)
 
     def translate(self, text: str, lang: str) -> str:
+        return self.translate_detailed(text, lang).translation
+
+    def translate_detailed(self, text: str, lang: str) -> TranslationResult:
         with self._lock:
             self._load()
             if lang == "ja" and settings.translation_context_enabled:
-                groups = japanese_inputs(text, lambda s: len(self._tok(
+                spans = japanese_spans(text, lambda s: len(self._tok(
                     f"<2ru> {s}", truncation=False, add_special_tokens=True
                 ).input_ids))
-                return " ".join(self._sentence(s, contextual=True) for s in groups)
-            sentences = split_sentences(text, lang) or [text]
-            return " ".join(self._sentence(s) for s in sentences)
+                pairs = ((s, self._sentence(s.text, contextual=True)) for s in spans)
+            else:
+                pairs = ((s, self._sentence(s.text)) for s in legacy_spans(text, lang))
+            return assemble(text, lang, "ru", self.name, settings.madlad_model, pairs)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         with self._lock:

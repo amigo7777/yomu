@@ -13,3 +13,10 @@ class Explainer(Protocol):
     name: str
 
     def explain(self, text: str, lang: str, words: list[dict]) -> dict: ...
+
+
+from .result import TranslationResult
+
+
+class DetailedTranslator(Translator, Protocol):
+    def translate_detailed(self, text: str, lang: str) -> TranslationResult: ...
