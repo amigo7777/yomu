@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     translation_context_enabled: bool = True
     translation_context_max_sentences: int = Field(default=4, ge=1)
     translation_context_max_tokens: int = Field(default=400, ge=1, le=400)
+    translation_alignment_enabled: bool = False
+    translation_alignment_model: str = "sentence-transformers/LaBSE"
+    translation_alignment_batch_size: int = Field(default=8, ge=1, le=32)
+    translation_alignment_max_chars: int = Field(default=1000, ge=1, le=3000)
+    translation_alignment_local_files_only: bool = True
     nllb_model: str = "facebook/nllb-200-distilled-600M"
     madlad_model: str = "google/madlad400-3b-mt"
     madlad_quant: str = ""  # "" | 8bit | 4bit
