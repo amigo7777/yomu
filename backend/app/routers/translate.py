@@ -11,6 +11,7 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import DictEntry, TranslationCache, User
 from ..nlp import grammar, levels
+from ..nlp.alignment.service import alignment_requested, try_alignment
 from ..providers import get_explainer, get_translator
 from ..providers.cache_key import translation_cache_key
 from ..schemas import TranslateIn
@@ -19,14 +20,15 @@ log = logging.getLogger(__name__)
 router = APIRouter(tags=["translate"])
 
 
-def cached(db: Session, key: str, fn):
+def cached(db: Session, key: str, fn, *, cacheable=lambda value: True):
     k = hashlib.sha256(key.encode()).hexdigest()
     row = db.get(TranslationCache, k)
     if row:
         return row.value
     value = fn()
-    db.merge(TranslationCache(key=k, value=value))
-    db.commit()
+    if cacheable(value):
+        db.merge(TranslationCache(key=k, value=value))
+        db.commit()
     return value
 
 
@@ -44,6 +46,8 @@ def word_levels(db: Session, lang: str, lemmas: list[str]) -> dict[str, str]:
 def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     text = body.text.strip()
     explainer = get_explainer() if body.explain else None
+
+    align = alignment_requested(body.lang, text)
 
     def compute():
         tokens = nlp.analyze(body.lang, text)
@@ -67,12 +71,22 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
                 log.exception("Объяснение не получено, показываем разбор по правилам")
         if not translated:
             translator = get_translator()
-            result["translation"], result["source"] = translator.translate(text, body.lang), translator.name
+            if align:
+                detailed = translator.translate_detailed(text, body.lang)
+                result["translation"], result["source"] = detailed.translation, detailed.provider
+                result["alignment"] = try_alignment(detailed)
+            else:
+                result["translation"], result["source"] = translator.translate(text, body.lang), translator.name
+        if align and translated:
+            result["alignment"] = None
         return result
 
     key = translation_cache_key(text, body.lang, body.explain and explainer is not None)
+    if align:
+        key += ":alignment-v1:" + settings.translation_alignment_model
     try:
-        return cached(db, key, compute)
+        return cached(db, key, compute,
+                      cacheable=lambda value: not align or value.get("alignment") is not None)
     except RuntimeError as e:
         raise HTTPException(503, str(e))
     except Exception as e:
