@@ -11,6 +11,7 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import DictEntry, TranslationCache, User
 from ..nlp import grammar, levels
+from ..nlp.grammar_patterns import recognize
 from ..nlp.alignment.service import alignment_requested, try_alignment
 from ..providers import get_explainer, get_translator
 from ..providers.cache_key import translation_cache_key
@@ -56,6 +57,9 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         for w in words:
             w["level"] = lv.get(w["lemma"])
         result = {"words": words, "level": levels.hardest(body.lang, list(lv.values())), "notes": [], "tip": "", "explained": False}
+        if body.lang == "ja":
+            result["grammar_patterns"] = recognize(tokens)
+            result["grammar_offset_encoding"] = "unicode_codepoint"
         translated = False
         if explainer:
             try:
@@ -82,6 +86,8 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         return result
 
     key = translation_cache_key(text, body.lang, body.explain and explainer is not None)
+    if body.lang == "ja":
+        key += ":ja-nlp-v2:grammar-v1"
     if align:
         key += ":alignment-v1:" + settings.translation_alignment_model
     try:
