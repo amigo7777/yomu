@@ -1,13 +1,9 @@
-import re
-
-import pykakasi
 from fugashi import Tagger
 
 from .grammar import JA_POS, ja_morph_label
+from .romanization import romanize
 
 _tagger = Tagger()
-_kks = pykakasi.kakasi()
-_PART_READING = {"は": ("は", "wa"), "へ": ("へ", "e"), "を": ("を", "o")}
 _SKIP = {"補助記号", "空白"}
 _MERGE_PARTICLES = {"て", "で", "ちゃ", "じゃ", "ば", "たり", "だり"}
 
@@ -15,13 +11,6 @@ _MERGE_PARTICLES = {"て", "で", "ちゃ", "じゃ", "ば", "たり", "だり"}
 def _f(feat, name):
     v = getattr(feat, name, None)
     return None if v in (None, "*", "") else v
-
-
-def _read(surface: str, pos: str) -> tuple[str, str]:
-    if pos == "助詞" and surface in _PART_READING:
-        return _PART_READING[surface]
-    items = _kks.convert(surface)
-    return "".join(i["hira"] for i in items), "".join(i["hepburn"] for i in items)
 
 
 def _mergeable(prev_head: str, m: dict) -> bool:
@@ -47,11 +36,7 @@ def _name_kind(head: dict) -> str | None:
 
 def _build(ms: list[dict]) -> dict:
     head = ms[0]
-    hira = roma = ""
-    for m in ms:
-        h, r = _read(m["f"], m["pos"])
-        hira += h
-        roma += r
+    hira, roma = romanize(ms)
     tok = {
         "s": "".join(m["f"] for m in ms), "t": "w", "l": head["lemma"], "r": hira, "ro": roma,
         "p": head["pos"], "pl": JA_POS.get(head["pos"], head["pos"]),
@@ -94,6 +79,7 @@ def analyze(text: str) -> list[dict]:
             "f": s, "pos": pos1, "pos2": _f(feat, "pos2") or "", "pos3": _f(feat, "pos3") or "",
             "pos4": _f(feat, "pos4") or "", "lemma": lemma,
             "cform": _f(feat, "cForm"),
+            "reading": _f(feat, "kana"),
         }
         if cur and _mergeable(cur[0]["pos"], m):
             cur.append(m)
