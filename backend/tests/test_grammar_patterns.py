@@ -51,7 +51,10 @@ class GrammarPatternTests(unittest.TestCase):
         text = "読んでいる。読んでいる。"
         matches = recognize(analyze(text))
         self.assertEqual(len(matches), 2)
-        self.assertEqual([m["start"] for m in matches], [2, 9])
+        self.assertEqual([m["start"] for m in matches], [2, 8])
+        self.assertEqual([m["end"] for m in matches], [5, 11])
+        for match in matches:
+            self.assertEqual(text[match["start"]:match["end"]], "でいる")
 
     def test_empty(self):
         self.assertEqual(recognize([]), [])
