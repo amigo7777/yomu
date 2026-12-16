@@ -104,3 +104,7 @@ docker compose exec api python -m scripts.enrich compare --lang ja --levels N5,N
 ## Semantic Ranking (этап 5.6)
 
 См. [формулу оценки, контракт и эксперимент](semantic-ranking.md).
+
+## Word and Phrase Alignment (этап 5.7)
+
+См. [формулу сопоставления, контракт и эксперимент](word-phrase-alignment.md).
