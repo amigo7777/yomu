@@ -96,3 +96,7 @@ docker compose exec api python -m scripts.enrich compare --lang ja --levels N5,N
 ## Dictionary Candidate Generator (этап 5.4)
 
 См. [архитектуру, контракт и диагностику](dictionary-candidates.md).
+
+## Word Sense Disambiguation (этап 5.5)
+
+См. [контекстную лексическую baseline, контракт и диагностику](word-sense-disambiguation.md).
