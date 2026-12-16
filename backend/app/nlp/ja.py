@@ -1,7 +1,7 @@
 from fugashi import Tagger
 
 from .grammar import JA_POS, ja_morph_label
-from .romanization import romanize
+from .romanization import romanize, to_hiragana
 
 _tagger = Tagger()
 _SKIP = {"補助記号", "空白"}
@@ -42,6 +42,8 @@ def _build(ms: list[dict]) -> dict:
         "p": head["pos"], "pl": JA_POS.get(head["pos"], head["pos"]),
         "m": [{"f": m["f"], "p": m["pos"], "l": m["lemma"], "d": ja_morph_label(m)} for m in ms],
     }
+    if head.get("lemma_reading"):
+        tok["lr"] = to_hiragana(head["lemma_reading"])
     kind = _name_kind(head)
     if kind:
         tok["n"] = kind
@@ -74,12 +76,15 @@ def analyze(text: str) -> list[dict]:
             flush()
             out.append({"s": s, "t": "x"})
             continue
-        lemma = (_f(feat, "orthBase") or _f(feat, "lemma") or s).split("-")[0]
+        orth_base = _f(feat, "orthBase")
+        lemma = (orth_base or _f(feat, "lemma") or s).split("-")[0]
         m = {
             "f": s, "pos": pos1, "pos2": _f(feat, "pos2") or "", "pos3": _f(feat, "pos3") or "",
             "pos4": _f(feat, "pos4") or "", "lemma": lemma,
             "cform": _f(feat, "cForm"),
             "reading": _f(feat, "kana"),
+            # kanaBase belongs to orthBase; do not invent a reading for fallback lemmas.
+            "lemma_reading": _f(feat, "kanaBase") if orth_base == lemma else None,
         }
         if cur and _mergeable(cur[0]["pos"], m):
             cur.append(m)

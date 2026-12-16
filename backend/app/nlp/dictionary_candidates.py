@@ -1,0 +1,138 @@
+"""Generate lexical gloss candidates; do not choose a meaning or translate text.
+
+The existing database stores gloss groups, not aligned multilingual senses.
+Keep each language and its provenance separate.
+"""
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+import re
+import unicodedata
+
+
+@dataclass(frozen=True)
+class LexicalRecord:
+    """One existing dictionary/enrichment row, independent of the database ORM."""
+
+    source: str
+    entry_id: int
+    headword: str
+    reading: str | None
+    glosses: Mapping[str, list[str]]
+    level: str | None = None
+    status: str | None = None
+    confidence: str | None = None
+
+
+@dataclass(frozen=True)
+class CandidateOrigin:
+    source: str
+    entry_id: int
+    gloss_index: int
+    reading: str | None
+    level: str | None
+    status: str | None
+    confidence: str | None
+
+
+@dataclass(frozen=True)
+class DictionaryCandidate:
+    source_lang: str
+    headword: str
+    reading: str | None
+    gloss_lang: str
+    gloss: str
+    form_match: str  # lemma | surface | lemma_and_surface
+    reading_match: str  # match | mismatch | unknown; never a semantic score
+    origins: tuple[CandidateOrigin, ...]
+
+
+def lookup_forms(token: dict) -> dict[str, str]:
+    """Exact indexed search keys. Do not query arbitrary constituent morphemes."""
+    surface = token.get("s")
+    if not isinstance(surface, str) or not surface.strip() or len(surface) > 200:
+        return {}
+    lemma = token.get("l")
+    if not isinstance(lemma, str) or not lemma.strip() or len(lemma) > 200:
+        lemma = surface
+    if lemma == surface:
+        return {lemma: "lemma_and_surface"}
+    return {lemma: "lemma", surface: "surface"}
+
+
+def _reading_key(lang: str, reading: str | None) -> str | None:
+    if not isinstance(reading, str) or not reading.strip() or reading.strip() == "*":
+        return None
+    value = unicodedata.normalize("NFKC", reading.strip())
+    if lang != "ja":
+        return value
+    hira = "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in value)
+    # Levels imported from CSV may list alternative readings.
+    values = {r.strip() for r in re.split(r"[・、,;/]", hira) if r.strip()}
+    return "/".join(sorted(values)) or None
+
+
+def _kana_readings(value: str | None) -> set[str]:
+    parts = set(value.split("/")) if value else set()
+    if not parts or not all(re.fullmatch(r"[ぁ-ゖー]+", part) for part in parts):
+        return set()
+    return parts
+
+
+def _reading_match(lang: str, token: dict, form: str, candidate_reading: str | None) -> str:
+    if lang != "ja":
+        return "unknown"
+    # If the word is inflected, its full surface reading is not its lemma reading.
+    reference = token.get("r") if form == "surface" else token.get("lr")
+    wanted = _kana_readings(_reading_key(lang, reference))
+    if not wanted and form == "lemma_and_surface":
+        wanted = _kana_readings(_reading_key(lang, token.get("r")))
+    available = _kana_readings(candidate_reading)
+    if not wanted or not available:
+        return "unknown"
+    return "match" if wanted & available else "mismatch"
+
+
+def build_candidates(
+    lang: str, token: dict, records: Iterable[LexicalRecord],
+) -> list[DictionaryCandidate]:
+    """Deduplicate exact lexical glosses, preserving all contributing row/index pairs.
+
+    Reading mismatches are retained: the analyzer and current import are imperfect.
+    No bilingual sense pairing, model calls, or semantic ranking occurs here.
+    """
+    forms = lookup_forms(token)
+    grouped: dict[tuple[str, str | None, str, str], list[CandidateOrigin]] = {}
+    for row in records:
+        if row.headword not in forms:
+            continue
+        if row.source == "enrichment" and row.status not in ("auto", "reviewed"):
+            continue
+        if row.source not in ("dictionary", "enrichment") or not isinstance(row.glosses, Mapping):
+            continue
+        reading = _reading_key(lang, row.reading)
+        for gloss_lang, glosses in row.glosses.items():
+            if not isinstance(gloss_lang, str) or not gloss_lang or not isinstance(glosses, list):
+                continue
+            for index, value in enumerate(glosses):
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                gloss = value.strip()
+                key = (row.headword, reading, gloss_lang, gloss)
+                origin = CandidateOrigin(row.source, row.entry_id, index, row.reading,
+                                         row.level, row.status, row.confidence)
+                origins = grouped.setdefault(key, [])
+                if origin not in origins:
+                    origins.append(origin)
+
+    candidates = []
+    for (headword, reading, gloss_lang, gloss), origins in grouped.items():
+        candidates.append(DictionaryCandidate(
+            lang, headword, reading, gloss_lang, gloss, forms[headword],
+            _reading_match(lang, token, forms[headword], reading),
+            tuple(sorted(origins, key=lambda origin: (origin.source, origin.entry_id, origin.gloss_index))),
+        ))
+    # Deterministic lexical ordering, not a probability or a selected meaning.
+    return sorted(candidates, key=lambda c: (
+        {"match": 0, "unknown": 1, "mismatch": 2}[c.reading_match],
+        c.form_match == "surface", c.headword, c.reading or "", c.gloss_lang, c.gloss,
+    ))
