@@ -100,3 +100,7 @@ docker compose exec api python -m scripts.enrich compare --lang ja --levels N5,N
 ## Word Sense Disambiguation (этап 5.5)
 
 См. [контекстную лексическую baseline, контракт и диагностику](word-sense-disambiguation.md).
+
+## Semantic Ranking (этап 5.6)
+
+См. [формулу оценки, контракт и эксперимент](semantic-ranking.md).
