@@ -179,6 +179,10 @@ class WordPhraseAligner:
 
     def align(self, context: WordContext, candidates: Sequence[DictionaryCandidate] = ()) -> WordAlignmentResult:
         lexical = self.wsd.resolve(context, candidates)
+        return self.align_assessments(lexical)
+
+    def align_assessments(self, lexical: WSDResult) -> WordAlignmentResult:
+        """Reuse an existing lexical result without repeating dictionary evidence checks."""
         return self._align(lexical, None)
 
     def align_ranked(self, semantic: SemanticRankingResult) -> WordAlignmentResult:
