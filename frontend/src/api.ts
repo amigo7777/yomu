@@ -59,6 +59,7 @@ export type TranslateOut = {
   tip: string;
   explained: boolean;
   words: WordInfo[];
+  grammar_patterns?: { id: string; pattern: string; surface: string; start: number; end: number; meaning: string; status: "candidate" }[];
   alignment?: SentenceAlignment | null;
 };
 export type ContextLookupIn = {

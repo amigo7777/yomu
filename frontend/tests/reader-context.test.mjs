@@ -50,10 +50,10 @@ test("Unicode ranges distinguish repeated words and supplementary characters", (
 
 test("sentence request rebases the selected occurrence after whitespace and another sentence", () => {
   const sel = wordSelection(p, 0, 8);
-  const req = sentenceRequest(p, sel, "ja", false);
+  const req = sentenceRequest(p, sel, "ja");
   assert.equal(req.text, "問題を解決する手がある。");
   assert.deepEqual(relativeSelection(req, p, sel), { start: 7, end: 8 });
-  assert.equal(req.explain, false);
+  assert.equal("explain" in req, false);
   const input = makeContextInput(req, p, sel, "ja", translation("Есть способ решить проблему."));
   assert.equal(input.source_start, 7);
   assert.equal(input.source_end, 8);
@@ -63,7 +63,7 @@ test("sentence request rebases the selected occurrence after whitespace and anot
 
 test("same text in another paragraph is not a valid translation origin", () => {
   const sel = wordSelection(p, 1, 8);
-  const req = sentenceRequest(p, wordSelection(p, 0, 8), "ja", false);
+  const req = sentenceRequest(p, wordSelection(p, 0, 8), "ja");
   assert.equal(relativeSelection(req, p, sel), null);
   assert.equal(makeContextInput(req, p, sel, "ja", translation("способ")), null);
 });
@@ -71,7 +71,7 @@ test("same text in another paragraph is not a valid translation origin", () => {
 test("stale tokenizer stream and bad range cannot guess an occurrence", () => {
   assert.equal(wordSelection({ ...p, text: "変更" }, 0, 1), null);
   assert.equal(phraseSelection(p, { pi: 0, start: -1, end: 3 }), null);
-  assert.equal(rangeRequest(p, { pi: 0, start: 1.5, end: 4 }, "x", false), null);
+  assert.equal(rangeRequest(p, { pi: 0, start: 1.5, end: 4 }, "x"), null);
 });
 
 test("phrase boundaries support exact morphemes but not arbitrary substrings or punctuation", () => {
@@ -84,19 +84,19 @@ test("phrase boundaries support exact morphemes but not arbitrary substrings or 
 test("trimmed request preserves origin and can reuse an aligned paragraph", () => {
   const q = para([x("  "), w("手"), w("を"), w("上げた"), x("。 ")]);
   const sel = wordSelection(q, 4, 1);
-  const req = rangeRequest(q, { pi: 4, start: 0, end: cpLength(q.text) }, "Абзац", true);
+  const req = rangeRequest(q, { pi: 4, start: 0, end: cpLength(q.text) }, "Абзац");
   assert.equal(req.text, "手を上げた。");
   assert.deepEqual(req.origin, { pi: 4, start: 2, end: 8 });
   assert.equal(relativeSelection(req, q, sel).start, 0);
-  const sentence = sentenceRequest(q, sel, "ja", false);
+  const sentence = sentenceRequest(q, sel, "ja");
   assert.equal(reuseTranslation(req, translation("Он поднял руку."), sentence, q, sel, "ja"), true);
   const longSel = wordSelection(p, 0, 8);
-  const longSentence = sentenceRequest(p, longSel, "ja", false);
-  const longReq = rangeRequest(p, { pi: 0, start: 0, end: cpLength(p.text) }, "Абзац", true);
+  const longSentence = sentenceRequest(p, longSel, "ja");
+  const longReq = rangeRequest(p, { pi: 0, start: 0, end: cpLength(p.text) }, "Абзац");
   const out = translation("Кошка. Есть способ решить проблему.");
   assert.equal(reuseTranslation(longReq, out, longSentence, p, longSel, "ja"), false);
   assert.equal(reuseTranslation(longReq, { ...out, alignment: {} }, longSentence, p, longSel, "ja"), true);
-  const partial = rangeRequest(p, longSel, "Выделенное", true);
+  const partial = rangeRequest(p, longSel, "Выделенное");
   assert.equal(reuseTranslation(partial, { ...out, alignment: {} }, longSentence, p, longSel, "ja"), false);
 });
 
@@ -157,7 +157,7 @@ test("context cache is bounded, keyed by complete request and does not cache tra
 });
 
 test("API bounds prevent expensive invalid requests", () => {
-  const sel = wordSelection(p, 0, 8), req = sentenceRequest(p, sel, "ja", false);
+  const sel = wordSelection(p, 0, 8), req = sentenceRequest(p, sel, "ja");
   assert.equal(makeContextInput(req, p, sel, "ja", translation("x".repeat(4001))), null);
   assert.equal(makeContextInput(req, p, sel, "ja", translation(" ")), null);
   const huge = para([w("手".repeat(201))]);

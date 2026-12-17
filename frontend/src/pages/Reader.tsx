@@ -210,6 +210,7 @@ function WordCard(props: {
 
 function TranslationCard(props: {
   req: TextRequest;
+  showGrammar: boolean;
   lang: Lang;
   tr: TranslateOut | null;
   err: string;
@@ -220,7 +221,7 @@ function TranslationCard(props: {
   onClear: () => void;
   onClose: () => void;
 }) {
-  const { req, lang, tr, err, loading, context, contextBusy, onRetry, onClear, onClose } = props;
+  const { req, showGrammar, lang, tr, err, loading, context, contextBusy, onRetry, onClear, onClose } = props;
   const match = context?.input && context.result && context.input.text === req.text &&
     context.input.translation === tr?.translation ? suggestedMatch(context.input, context.result) : null;
   const sourceRange = context && req.origin && context.selection.pi === req.origin.pi &&
@@ -244,49 +245,62 @@ function TranslationCard(props: {
             <span className="badge">{tr.source === "claude" ? "Claude" : "Локальный перевод"}</span>
             {tr.level && <span className="badge">{tr.level}</span>}
           </div>
-          {tr.tip && <p>{tr.tip}</p>}
-          {tr.notes.length > 0 && (
+          {showGrammar && (
             <>
-              <h3>Грамматика</h3>
-              <ul className="notes">
-                {tr.notes.map((n, i) => (
-                  <li key={i}>
-                    <b lang={lang}>{n.pattern}</b>
-                    <div>{n.explanation}</div>
-                  </li>
-                ))}
-              </ul>
+              {tr.tip && <p>{tr.tip}</p>}
+              {tr.notes.length > 0 && (
+                <>
+                  <h3>Грамматика</h3>
+                  <ul className="notes">
+                    {tr.notes.map((n, i) => (
+                      <li key={i}>
+                        <b lang={lang}>{n.pattern}</b>
+                        <div>{n.explanation}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {!!tr.grammar_patterns?.length && (
+                <>
+                  <h3>Распознанные конструкции</h3>
+                  <p className="muted small">Предположительный разбор по правилам.</p>
+                  <ul className="notes">
+                    {tr.grammar_patterns.map((g, i) => (
+                      <li key={i}>
+                        <b lang={lang}>{g.surface}</b>
+                        <div>{g.meaning}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <details open>
+                <summary>Разбор по словам</summary>
+                <ul className="words">
+                  {tr.words.map((w, i) => (
+                    <li key={i}>
+                      <div>
+                        <b lang={lang}>{w.surface}</b>
+                        {(w.reading || w.romanization) && (
+                          <span className="muted"> · {lang === "ja" ? w.reading : w.romanization}</span>
+                        )}
+                        {w.level && <span className="badge">{w.level}</span>}
+                      </div>
+                      <div className="muted small">{w.pos}{w.lemma !== w.surface && <> · от <span lang={lang}>{w.lemma}</span></>}</div>
+                      {w.parts.length > 1 && (
+                        <ul className="parts">
+                          {w.parts.map((p, j) => (
+                            <li key={j}><b lang={lang}>{p.form}</b> — {p.label}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </>
           )}
-          {req.explain && !tr.explained && (
-            <p className="muted small">
-              Подробные пояснения недоступны. Ниже — разбор по правилам.
-            </p>
-          )}
-          <details open>
-            <summary>Разбор по словам</summary>
-            <ul className="words">
-              {tr.words.map((w, i) => (
-                <li key={i}>
-                  <div>
-                    <b lang={lang}>{w.surface}</b>
-                    {(w.reading || w.romanization) && (
-                      <span className="muted"> · {lang === "ja" ? w.reading : w.romanization}</span>
-                    )}
-                    {w.level && <span className="badge">{w.level}</span>}
-                  </div>
-                  <div className="muted small">{w.pos}{w.lemma !== w.surface && <> · от <span lang={lang}>{w.lemma}</span></>}</div>
-                  {w.parts.length > 1 && (
-                    <ul className="parts">
-                      {w.parts.map((p, j) => (
-                        <li key={j}><b lang={lang}>{p.form}</b> — {p.label}</li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </details>
         </>
       )}
     </section>
@@ -311,7 +325,7 @@ function ReaderBook({ id }: { id: string }) {
   const navigate = useNavigate();
   const [lookupErr, setLookupErr] = useState("");
 
-  const [explain, setExplain] = useState(true);
+  const [showGrammar, setShowGrammar] = useState(true);
   const [req, setReq] = useState<TextRequest | null>(null);
   const [tr, setTr] = useState<TranslateOut | null>(null);
   const [trErr, setTrErr] = useState("");
@@ -415,7 +429,7 @@ function ReaderBook({ id }: { id: string }) {
     setTrErr("");
     setTrLoading(true);
     try {
-      const out = await api.translate(book.lang, next.text, next.explain);
+      const out = await api.translate(book.lang, next.text, false);
       if (seq !== reqSeq.current) return null;
       setTr(out);
       return out;
@@ -435,31 +449,31 @@ function ReaderBook({ id }: { id: string }) {
   const translateParagraph = useCallback((pi: number) => {
     const p = paras[pi];
     if (!p) return;
-    const next = rangeRequest(p, { pi, start: 0, end: cpLength(p.text) }, "Абзац", explain);
+    const next = rangeRequest(p, { pi, start: 0, end: cpLength(p.text) }, "Абзац");
     if (next) runTranslate(next);
-  }, [paras, explain, runTranslate]);
+  }, [paras, runTranslate]);
 
   function translateSentence() {
     if (!sel || !book) return;
     const p = paras[sel.pi];
     const word = wordSelection(p, sel.pi, sel.ti);
-    const next = word && sentenceRequest(p, word, book.lang, explain);
-    runTranslate(next || { text: sentenceAt(p.tokens, sel.ti, book.lang), label: "Предложение", origin: null, explain });
+    const next = word && sentenceRequest(p, word, book.lang);
+    runTranslate(next || { text: sentenceAt(p.tokens, sel.ti, book.lang), label: "Предложение", origin: null });
   }
 
   function translateSelected() {
     if (!selectedText) return;
     const r = selectedText.range;
-    const next = r && paras[r.pi] && rangeRequest(paras[r.pi], r, "Выделенное", explain);
+    const next = r && paras[r.pi] && rangeRequest(paras[r.pi], r, "Выделенное");
     runTranslate(next && next.text === selectedText.text
-      ? next : { text: selectedText.text, label: "Выделенное", origin: null, explain });
+      ? next : { text: selectedText.text, label: "Выделенное", origin: null });
   }
 
   async function runContext(selection: SourceSelection) {
     if (!book || contextRunning.current) return;
     const p = paras[selection.pi];
     if (!p) return;
-    const sentence = sentenceRequest(p, selection, book.lang, false);
+    const sentence = sentenceRequest(p, selection, book.lang);
     const seq = ++contextSeq.current;
     // Keep the ordinary word card for a word; a phrase is not a dictionary lemma.
     if (selection.kind === "phrase") {
@@ -549,7 +563,7 @@ function ReaderBook({ id }: { id: string }) {
           prefix.setEnd(r.startContainer, r.startOffset);
           const raw = r.toString(), start = cpLength(prefix.toString()), end = start + cpLength(raw);
           if (cpSlice(p.text, start, end) === raw) {
-            const next = rangeRequest(p, { pi, start, end }, "Выделенное", explain);
+            const next = rangeRequest(p, { pi, start, end }, "Выделенное");
             if (next?.text === text) range = next.origin;
           }
         }
@@ -562,7 +576,7 @@ function ReaderBook({ id }: { id: string }) {
     };
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
-  }, [paras, explain, context, clearContext]);
+  }, [paras, context, clearContext]);
 
   function onTextClick(e: ReactMouseEvent) {
     if (window.getSelection()?.toString().trim()) return;
@@ -658,8 +672,8 @@ function ReaderBook({ id }: { id: string }) {
 
       <aside ref={panelRef} className="panel" aria-label="Перевод и пояснения">
         <label className="inline small explain-toggle">
-          <input type="checkbox" checked={explain} onChange={(e) => setExplain(e.target.checked)} />
-          Подробные пояснения
+          <input type="checkbox" checked={showGrammar} onChange={(e) => setShowGrammar(e.target.checked)} />
+          Грамматический разбор
         </label>
         {!hasPanel && <p className="muted hint">Нажмите на слово, чтобы увидеть чтение и перевод. Выделите фразу, чтобы перевести её целиком.</p>}
         {tok && sel && (
@@ -685,6 +699,7 @@ function ReaderBook({ id }: { id: string }) {
         {req && (
           <TranslationCard
             req={req}
+            showGrammar={showGrammar}
             lang={book.lang}
             tr={tr}
             err={trErr}

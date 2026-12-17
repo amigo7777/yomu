@@ -7,15 +7,16 @@ const fs = require('node:fs');
 const w = (s,l=s) => ({s,t:'w',l,r:'て',ro:'te',p:'名詞',pl:'существительное'});
 const x = s => ({s,t:'x'});
 const hand = '手を上げた。', method = '問題を解決する手がある。';
+const rain = '雨が降っていた。', rainRu = 'Шёл дождь.';
 const handRu = 'Он поднял руку.', methodRu = 'Есть способ решить проблему.';
 const toks1 = [w('手'),w('を'),w('上げた','上げる'),x('。')];
 const toks2 = [w('問題'),w('を'),w('解決する','解決する'),w('手'),w('が'),w('ある'),x('。')];
 const para = (idx,tokens) => ({idx,text:tokens.map(t=>t.s).join(''),tokens});
-const paras = [para(0,[...toks1,...toks2]),para(1,[x('🐈'),...toks1]),para(2,[w('手'),w('と'),w('手'),w('を'),w('合わせた'),x('。')])];
+const paras = [para(0,[...toks1,...toks2]),para(1,[x('🐈'),...toks1]),para(2,[w('手'),w('と'),w('手'),w('を'),w('合わせた'),x('。')]),para(3,[w('雨'),w('が'),w('降っていた','降る'),x('。')])];
 const len = s => Array.from(s).length;
 const sub = (s,a,b) => Array.from(s).slice(a,b).join('');
 const baseOut = {source:'madlad',level:'N5',notes:[],tip:'',explained:false,words:[]};
-const book = {id:1,title:'Проверка контекстного Reader',lang:'ja',visibility:'private',status:'ready',error:null,paragraphs_count:3,is_owner:false,created_at:'2026-12-17'};
+const book = {id:1,title:'Проверка контекстного Reader',lang:'ja',visibility:'private',status:'ready',error:null,paragraphs_count:4,is_owner:false,created_at:'2026-12-17'};
 const card = {kind:'word',source:'dict',trust:'dictionary',title:'手',lemma:'手',reading:'て',romanization:'te',pos:'существительное',translation:'рука',level:'N5',grammar:null,name:null,entries:[{headword:'手',reading:'て',en:['hand; arm'],ru:['рука'],level:'N5'}],parts:[],kanji:[],notice:null};
 function segments() {
  const a=len(hand),b=len(handRu)+1;
@@ -71,6 +72,9 @@ function makeResult(b, reason=null) {
   if(path==='/api/vocab'&&req.method()==='POST'){calls.vocab.push(req.postDataJSON());return send({id:1,...req.postDataJSON()})}
   if(path==='/api/translate'){
     const b=req.postDataJSON();calls.translate.push(b);
+    if(b.text===rain)return send({...baseOut,translation:rainRu,
+      words:[{surface:'降っていた',lemma:'降る',reading:'ふっていた',romanization:'futteita',pos:'глагол',parts:[],level:'N5'}],
+      grammar_patterns:[{id:'aspect_past',pattern:'ていた',surface:'ていた',start:4,end:7,meaning:'Продолжавшееся действие или состояние в прошлом',status:'candidate'}]});
     if(b.text===hand+method)return send({...baseOut,translation:handRu+' '+methodRu,alignment:segments()});
     const t=b.text.includes('問題')?methodRu:b.text.includes('合わせた')?'Он сложил руки.':b.text.startsWith('🐈')?'🐈 '+handRu:handRu;
     return send({...baseOut,translation:t,alignment:null});
@@ -142,7 +146,31 @@ function makeResult(b, reason=null) {
   await page.locator('.context-match').scrollIntoViewIfNeeded();
   if(screenshots) await page.screenshot({path:path.join(screenshots,'reader-mobile.png'),fullPage:true});
   console.log('PASS mobile viewport, no horizontal overflow');
+  await page.setViewportSize({width:1280,height:850});
+  const toggle=page.getByRole('checkbox',{name:'Грамматический разбор'});
+  assert.equal(await toggle.isChecked(),true);
+  const oldContextCount=calls.context.length,oldTranslateCount=calls.translate.length;
+  await toggle.uncheck();await waitMark('руку');
+  assert.equal(await page.getByText('Разбор по словам',{exact:true}).count(),0);
+  await toggle.check();await page.getByText('Разбор по словам',{exact:true}).waitFor();await waitMark('руку');
+  assert.equal(calls.context.length,oldContextCount);assert.equal(calls.translate.length,oldTranslateCount);
+  await page.locator('.para').nth(3).hover();
+  await page.locator('.para').nth(3).getByRole('button',{name:'Перевести абзац'}).click();
+  await page.getByText(rainRu,{exact:true}).waitFor();
+  await page.getByText('Распознанные конструкции',{exact:true}).waitFor();
+  await page.getByText('Продолжавшееся действие или состояние в прошлом',{exact:true}).waitFor();
+  const afterRainCount=calls.translate.length;
+  await toggle.uncheck();
+  assert.equal(await page.getByText('Разбор по словам',{exact:true}).count(),0);
+  assert.equal(await page.getByText('Распознанные конструкции',{exact:true}).count(),0);
+  await page.getByText(rainRu,{exact:true}).waitFor();
+  await toggle.check();
+  await page.getByText('Распознанные конструкции',{exact:true}).waitFor();
+  assert.equal(calls.translate.length,afterRainCount);
+  assert.equal(await page.getByText('Подробные пояснения недоступны',{exact:false}).count(),0);
+  assert.ok(calls.translate.every(b=>b.explain===false));
+  console.log('PASS local grammar toggle, patterns, no extra requests or Claude');
   assert.deepEqual(errors,[]);
-  console.log('ALL 7 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 8 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

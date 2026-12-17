@@ -5,7 +5,7 @@ import type {
 
 export type ParagraphRange = CodepointRange & { pi: number };
 export type SourceSelection = ParagraphRange & { kind: "word" | "phrase" };
-export type TextRequest = { text: string; label: string; origin: ParagraphRange | null; explain: boolean };
+export type TextRequest = { text: string; label: string; origin: ParagraphRange | null };
 export type SuggestedMatch = { span: CodepointRange & { text: string }; candidate: ContextCandidate | null };
 
 const CLOSERS = /^[」』）)”"’]+$/;
@@ -90,22 +90,22 @@ export function sentenceAt(tokens: Token[], ti: number, lang: Lang): string {
 }
 
 // Normalize the exact selected interval, not a text search for its first occurrence.
-export function rangeRequest(p: Para, range: ParagraphRange, label: string, explain: boolean): TextRequest | null {
+export function rangeRequest(p: Para, range: ParagraphRange, label: string): TextRequest | null {
   if (!validRange(p.text, range)) return null;
   const raw = cpSlice(p.text, range.start, range.end);
   const text = raw.trim();
   if (!text) return null;
   const start = range.start + cpLength(raw) - cpLength(raw.trimStart());
-  return { text, label, explain, origin: { pi: range.pi, start, end: start + cpLength(text) } };
+  return { text, label, origin: { pi: range.pi, start, end: start + cpLength(text) } };
 }
 
-export function sentenceRequest(p: Para, selection: SourceSelection, lang: Lang, explain: boolean): TextRequest | null {
+export function sentenceRequest(p: Para, selection: SourceSelection, lang: Lang): TextRequest | null {
   if (!hasExactTokens(p) || !validRange(p.text, selection)) return null;
   const ranges = tokenRanges(p.tokens);
   const ti = ranges.findIndex((r) => r.start <= selection.start && selection.start < r.end);
   if (ti < 0) return null;
   const [a, b] = sentenceTokenBounds(p.tokens, ti, lang);
-  const req = rangeRequest(p, { pi: selection.pi, start: ranges[a].start, end: ranges[b].end }, "Предложение", explain);
+  const req = rangeRequest(p, { pi: selection.pi, start: ranges[a].start, end: ranges[b].end }, "Предложение");
   return req?.origin && contains(req.origin, selection) ? req : null;
 }
 
