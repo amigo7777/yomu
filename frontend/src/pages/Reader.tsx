@@ -2,26 +2,17 @@ import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, us
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, Book, errMsg, GrammarView, Lang, LookupCard, Para, Token, TranslateOut } from "../api";
 import "../kb.css";
+import {
+  ContextCache, cpLength, cpSlice, makeContextInput, phraseSelection, rangeRequest,
+  relativeSelection, responseMatchesInput, reuseTranslation, sentenceAt, sentenceRequest,
+  suggestedMatch, tokenRanges, wordSelection,
+  type ParagraphRange, type SourceSelection, type TextRequest,
+} from "../readerContext";
+import { ContextMatch, Highlight, type ContextState } from "./ContextMatch";
 
 const PAGE = 30;
-const CLOSERS = /^[」』）)”"’]+$/;
-
-function endsSentence(t: Token, lang: Lang) {
-  return t.t === "x" && (lang === "ja" ? /[。！？!?]/ : /[.!?。]/).test(t.s);
-}
-
-function sentenceAt(tokens: Token[], ti: number, lang: Lang): string {
-  let a = ti;
-  while (a > 0 && !endsSentence(tokens[a - 1], lang)) a--;
-  while (a < ti && tokens[a].t === "x" && CLOSERS.test(tokens[a].s.trim())) a++;
-  let b = ti;
-  while (b < tokens.length - 1 && !endsSentence(tokens[b], lang)) b++;
-  while (b < tokens.length - 1 && tokens[b + 1].t === "x" && CLOSERS.test(tokens[b + 1].s.trim())) b++;
-  return tokens.slice(a, b + 1).map((t) => t.s).join("").trim();
-}
-
 type Sel = { pi: number; ti: number };
-type TextReq = { text: string; label: string };
+type SelectedText = { text: string; range: ParagraphRange | null };
 
 const Paragraph = memo(function Paragraph(props: {
   p: Para;
@@ -29,12 +20,20 @@ const Paragraph = memo(function Paragraph(props: {
   lang: Lang;
   selTi: number | null;
   saved: Set<string>;
-  onTranslate: (text: string, label: string) => void;
+  contextRange: ParagraphRange | null;
+  onTranslate: (pi: number) => void;
 }) {
-  const { p, pi, lang, selTi, saved, onTranslate } = props;
+  const { p, pi, lang, selTi, saved, contextRange, onTranslate } = props;
+  const ranges = contextRange ? tokenRanges(p.tokens) : [];
+  function content(t: Token, ti: number) {
+    const r = ranges[ti];
+    if (!r || !contextRange || contextRange.start >= r.end || contextRange.end <= r.start) return t.s;
+    return <Highlight text={t.s} range={{ start: Math.max(0, contextRange.start-r.start),
+      end: Math.min(r.end, contextRange.end)-r.start }} className="context-source" />;
+  }
   return (
     <div className="para">
-      <p lang={lang}>
+      <p lang={lang} data-paragraph={pi}>
         {p.tokens.map((t, ti) =>
           t.t === "w" ? (
             <span
@@ -43,14 +42,14 @@ const Paragraph = memo(function Paragraph(props: {
               data-ti={ti}
               className={"w" + (selTi === ti ? " on" : "") + (saved.has(t.l ?? "") ? " saved" : "")}
             >
-              {t.s}
+              {content(t, ti)}
             </span>
           ) : (
-            t.s
+            contextRange ? <span key={ti}>{content(t, ti)}</span> : t.s
           ),
         )}
       </p>
-      <button className="para-btn" onClick={() => onTranslate(p.text, "Абзац")}>
+      <button className="para-btn" onClick={() => onTranslate(pi)}>
         Перевести абзац
       </button>
     </div>
@@ -91,8 +90,10 @@ function WordCard(props: {
   onSave: () => void;
   onSentence: () => void;
   onParagraph: () => void;
+  onContext: (() => void) | null;
+  contextBusy: boolean;
 }) {
-  const { tok, lang, card, lookupErr, saved, onSave, onSentence, onParagraph } = props;
+  const { tok, lang, card, lookupErr, saved, onSave, onSentence, onParagraph, onContext, contextBusy } = props;
   const reading = card?.reading ?? (lang === "ja" ? tok.r : tok.ro);
   const showReading = reading && reading !== tok.s;
   const canSave = card !== null && card.kind !== "grammar";
@@ -199,33 +200,46 @@ function WordCard(props: {
         )}
         <button className="btn ghost small" onClick={onSentence}>Предложение</button>
         <button className="btn ghost small" onClick={onParagraph}>Абзац</button>
+        {onContext && <button className="btn ghost small" onClick={onContext} disabled={contextBusy}>
+          {contextBusy ? "Сопоставляю…" : "Сопоставить"}
+        </button>}
       </div>
     </section>
   );
 }
 
 function TranslationCard(props: {
-  req: TextReq;
+  req: TextRequest;
   lang: Lang;
   tr: TranslateOut | null;
   err: string;
   loading: boolean;
-  wantExplain: boolean;
+  context: ContextState | null;
+  contextBusy: boolean;
+  onRetry: () => void;
+  onClear: () => void;
   onClose: () => void;
 }) {
-  const { req, lang, tr, err, loading, wantExplain, onClose } = props;
+  const { req, lang, tr, err, loading, context, contextBusy, onRetry, onClear, onClose } = props;
+  const match = context?.input && context.result && context.input.text === req.text &&
+    context.input.translation === tr?.translation ? suggestedMatch(context.input, context.result) : null;
+  const sourceRange = context && req.origin && context.selection.pi === req.origin.pi &&
+    req.origin.start <= context.selection.start && context.selection.end <= req.origin.end
+    ? { start: context.selection.start-req.origin.start, end: context.selection.end-req.origin.start } : null;
   return (
     <section className="card" aria-live="polite">
       <div className="card-head">
         <b>{req.label}</b>
         <button className="linklike" onClick={onClose} aria-label="Закрыть перевод">Закрыть</button>
       </div>
-      <p className="orig" lang={lang}>{req.text}</p>
+      <p className="orig" lang={lang}><Highlight text={req.text} range={sourceRange} className="context-source" /></p>
       {loading && <p className="muted">Перевожу…</p>}
       {err && <p className="error">{err}</p>}
+      {!tr && context && <ContextMatch state={context} busy={contextBusy} onRetry={onRetry} onClear={onClear} />}
       {tr && (
         <>
-          <p className="ru">{tr.translation}</p>
+          <p className="ru"><Highlight text={tr.translation} range={match?.span ?? null} className="context-target" /></p>
+          {context && <ContextMatch state={context} busy={contextBusy} onRetry={onRetry} onClear={onClear} />}
           <div className="facts">
             <span className="badge">{tr.source === "claude" ? "Claude" : "Локальный перевод"}</span>
             {tr.level && <span className="badge">{tr.level}</span>}
@@ -244,9 +258,9 @@ function TranslationCard(props: {
               </ul>
             </>
           )}
-          {wantExplain && !tr.explained && (
+          {req.explain && !tr.explained && (
             <p className="muted small">
-              Подробные пояснения появятся после подключения Claude: укажите ANTHROPIC_API_KEY в файле .env. Ниже разбор по правилам.
+              Подробные пояснения недоступны. Ниже — разбор по правилам.
             </p>
           )}
           <details open>
@@ -281,6 +295,10 @@ function TranslationCard(props: {
 
 export default function Reader() {
   const { id } = useParams();
+  return <ReaderBook key={id} id={id!} />;
+}
+
+function ReaderBook({ id }: { id: string }) {
   const [book, setBook] = useState<Book | null>(null);
   const [paras, setParas] = useState<Para[]>([]);
   const [done, setDone] = useState(false);
@@ -294,14 +312,43 @@ export default function Reader() {
   const [lookupErr, setLookupErr] = useState("");
 
   const [explain, setExplain] = useState(true);
-  const [req, setReq] = useState<TextReq | null>(null);
+  const [req, setReq] = useState<TextRequest | null>(null);
   const [tr, setTr] = useState<TranslateOut | null>(null);
   const [trErr, setTrErr] = useState("");
   const [trLoading, setTrLoading] = useState(false);
-  const [selText, setSelText] = useState("");
+  const [selectedText, setSelectedText] = useState<SelectedText | null>(null);
+  const [context, setContext] = useState<ContextState | null>(null);
+  const [contextBusy, setContextBusy] = useState(false);
+  const contextRunning = useRef(false);
+  const contextSeq = useRef(0);
+  const contextCache = useRef(new ContextCache());
   const reqSeq = useRef(0);
   const articleRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => {
+    // On leaving a book, ignore late responses and do not start a second
+    // stage of a contextual request whose translation is still in flight.
+    reqSeq.current++;
+    contextSeq.current++;
+  }, []);
+
+  useEffect(() => {
+    if (context?.phase !== "done" && context?.phase !== "error") return;
+    const panel = panelRef.current;
+    const block = panel?.querySelector(".context-match");
+    if (!panel || !block) return;
+    // Reveal the result inside the independently scrolling panel, particularly
+    // on mobile. Do not scroll the book itself.
+    const viewport = panel.getBoundingClientRect();
+    const rect = block.getBoundingClientRect();
+    if (rect.height > viewport.height || rect.top < viewport.top) {
+      panel.scrollTop += rect.top - viewport.top - 8;
+    } else if (rect.bottom > viewport.bottom) {
+      panel.scrollTop += rect.bottom - viewport.bottom + 8;
+    }
+  }, [context]);
 
   useEffect(() => {
     api.book(id!).then(setBook).catch((e) => setError(errMsg(e)));
@@ -355,40 +402,180 @@ export default function Reader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, book]);
 
-  const runTranslate = useCallback(
-    async (text: string, label: string) => {
-      if (!book) return;
-      const seq = ++reqSeq.current;
-      setReq({ text, label });
-      setTr(null);
-      setTrErr("");
-      setTrLoading(true);
-      try {
-        const out = await api.translate(book.lang, text, explain);
-        if (seq === reqSeq.current) setTr(out);
-      } catch (e) {
-        if (seq === reqSeq.current) setTrErr(errMsg(e));
-      } finally {
-        if (seq === reqSeq.current) setTrLoading(false);
+  const clearContext = useCallback(() => {
+    contextSeq.current++;
+    setContext(null);
+  }, []);
+
+  const loadTranslation = useCallback(async (next: TextRequest): Promise<TranslateOut | null> => {
+    if (!book) return null;
+    const seq = ++reqSeq.current;
+    setReq(next);
+    setTr(null);
+    setTrErr("");
+    setTrLoading(true);
+    try {
+      const out = await api.translate(book.lang, next.text, next.explain);
+      if (seq !== reqSeq.current) return null;
+      setTr(out);
+      return out;
+    } catch (e) {
+      if (seq === reqSeq.current) setTrErr(errMsg(e));
+      return null;
+    } finally {
+      if (seq === reqSeq.current) setTrLoading(false);
+    }
+  }, [book]);
+
+  const runTranslate = useCallback((next: TextRequest) => {
+    clearContext();
+    void loadTranslation(next);
+  }, [clearContext, loadTranslation]);
+
+  const translateParagraph = useCallback((pi: number) => {
+    const p = paras[pi];
+    if (!p) return;
+    const next = rangeRequest(p, { pi, start: 0, end: cpLength(p.text) }, "Абзац", explain);
+    if (next) runTranslate(next);
+  }, [paras, explain, runTranslate]);
+
+  function translateSentence() {
+    if (!sel || !book) return;
+    const p = paras[sel.pi];
+    const word = wordSelection(p, sel.pi, sel.ti);
+    const next = word && sentenceRequest(p, word, book.lang, explain);
+    runTranslate(next || { text: sentenceAt(p.tokens, sel.ti, book.lang), label: "Предложение", origin: null, explain });
+  }
+
+  function translateSelected() {
+    if (!selectedText) return;
+    const r = selectedText.range;
+    const next = r && paras[r.pi] && rangeRequest(paras[r.pi], r, "Выделенное", explain);
+    runTranslate(next && next.text === selectedText.text
+      ? next : { text: selectedText.text, label: "Выделенное", origin: null, explain });
+  }
+
+  async function runContext(selection: SourceSelection) {
+    if (!book || contextRunning.current) return;
+    const p = paras[selection.pi];
+    if (!p) return;
+    const sentence = sentenceRequest(p, selection, book.lang, false);
+    const seq = ++contextSeq.current;
+    // Keep the ordinary word card for a word; a phrase is not a dictionary lemma.
+    if (selection.kind === "phrase") {
+      setSel(null);
+      setCard(null);
+      window.getSelection()?.removeAllRanges();
+    }
+    contextRunning.current = true;
+    setContextBusy(true);
+    const current = () => seq === contextSeq.current;
+    try {
+      if (!sentence || cpLength(sentence.text) > 1000) {
+        setContext({ selection, phase: "error", error: "Не удалось выделить одно допустимое предложение (до 1000 символов)." });
+        return;
       }
-    },
-    [book, explain],
-  );
+      let next = sentence;
+      let out: TranslateOut | null = null;
+      // Use the already displayed, position-identified translation when safe.
+      // Otherwise translate exactly one sentence, with local-only explanation mode.
+      if (reuseTranslation(req, tr, sentence, p, selection, book.lang)) {
+        next = req!;
+        out = tr!;
+      } else {
+        setContext({ selection, phase: "translation" });
+        out = await loadTranslation(next);
+      }
+      if (!current()) return;
+      if (!out) {
+        setContext({ selection, phase: "error", error: "Не удалось получить перевод предложения." });
+        return;
+      }
+      const input = makeContextInput(next, p, selection, book.lang, out);
+      if (!input) {
+        setContext({ selection, phase: "error", error: "Перевод или исходные границы не подходят для сопоставления." });
+        return;
+      }
+      setContext({ selection, phase: "analysis", input });
+      const result = contextCache.current.get(input) ?? await api.contextLookup(input);
+      if (!current()) return;
+      if (!responseMatchesInput(input, result) ||
+          (result.status === "suggested" && !suggestedMatch(input, result))) {
+        setContext({ selection, phase: "error", error: "Ответ не соответствует выделению. Подсветка отключена." });
+        return;
+      }
+      contextCache.current.put(input, result);
+      setContext({ selection, phase: "done", input, result });
+    } catch (e) {
+      if (current()) setContext({ selection, phase: "error", error: errMsg(e) });
+    } finally {
+      contextRunning.current = false;
+      setContextBusy(false);
+    }
+  }
+
+  function closeTranslation() {
+    reqSeq.current++;
+    clearContext();
+    setReq(null);
+    setTr(null);
+    setTrLoading(false);
+    setTrErr("");
+  }
 
   useEffect(() => {
     const onChange = () => {
       const s = window.getSelection();
-      const text = s && !s.isCollapsed && articleRef.current?.contains(s.anchorNode) ? s.toString().trim() : "";
-      setSelText(text.length > 1 ? text.slice(0, 3000) : "");
+      if (!s || s.isCollapsed || !s.rangeCount || !articleRef.current?.contains(s.anchorNode) ||
+          !articleRef.current.contains(s.focusNode)) {
+        setSelectedText(null);
+        return;
+      }
+      const text = s.toString().trim().slice(0, 3000);
+      if (text.length <= 1) {
+        setSelectedText(null);
+        return;
+      }
+      const r = s.getRangeAt(0);
+      const paraOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>("p[data-paragraph]");
+      const el = paraOf(r.startContainer);
+      let range: ParagraphRange | null = null;
+      if (el && el === paraOf(r.endContainer)) {
+        const pi = Number(el.dataset.paragraph);
+        const p = paras[pi];
+        if (p && el.textContent === p.text) {
+          const prefix = document.createRange();
+          prefix.selectNodeContents(el);
+          prefix.setEnd(r.startContainer, r.startOffset);
+          const raw = r.toString(), start = cpLength(prefix.toString()), end = start + cpLength(raw);
+          if (cpSlice(p.text, start, end) === raw) {
+            const next = rangeRequest(p, { pi, start, end }, "Выделенное", explain);
+            if (next?.text === text) range = next.origin;
+          }
+        }
+      }
+      if (context && (range?.pi !== context.selection.pi ||
+          range.start !== context.selection.start || range.end !== context.selection.end)) {
+        clearContext();
+      }
+      setSelectedText({ text, range });
     };
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
-  }, []);
+  }, [paras, explain, context, clearContext]);
 
   function onTextClick(e: ReactMouseEvent) {
     if (window.getSelection()?.toString().trim()) return;
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-ti]");
-    if (el) setSel({ pi: Number(el.dataset.pi), ti: Number(el.dataset.ti) });
+    if (el) {
+      const next = { pi: Number(el.dataset.pi), ti: Number(el.dataset.ti) };
+      if (sel?.pi !== next.pi || sel.ti !== next.ti) {
+        clearContext();
+        setCard(null);
+        setLookupErr("");
+        setSel(next);
+      }
+    }
   }
 
   async function saveWord() {
@@ -417,7 +604,13 @@ export default function Reader() {
   if (!book) return <p className="center-note">Загрузка…</p>;
 
   const tok = sel ? paras[sel.pi]?.tokens[sel.ti] : null;
-  const hasPanel = Boolean(tok || req);
+  const word = sel && paras[sel.pi] ? wordSelection(paras[sel.pi], sel.pi, sel.ti) : null;
+  const phrase = selectedText?.range && paras[selectedText.range.pi]
+    ? phraseSelection(paras[selectedText.range.pi], selectedText.range) : null;
+  const hasPanel = Boolean(tok || req || context);
+  // A context result is rendered only alongside the translation request it belongs to.
+  const contextForTranslation = context && req?.origin && context.selection.pi === req.origin.pi &&
+    relativeSelection(req, paras[context.selection.pi], context.selection) ? context : null;
 
   return (
     <div className={"reader" + (hasPanel ? " has-panel" : "")}>
@@ -453,7 +646,8 @@ export default function Reader() {
             lang={book.lang}
             selTi={sel?.pi === pi ? sel.ti : null}
             saved={saved}
-            onTranslate={runTranslate}
+            contextRange={context?.selection.pi === pi ? context.selection : null}
+            onTranslate={translateParagraph}
           />
         ))}
         <div ref={sentinel} />
@@ -462,7 +656,7 @@ export default function Reader() {
         {done && !error && paras.length > 0 && <p className="muted end">Конец книги</p>}
       </article>
 
-      <aside className="panel" aria-label="Перевод и пояснения">
+      <aside ref={panelRef} className="panel" aria-label="Перевод и пояснения">
         <label className="inline small explain-toggle">
           <input type="checkbox" checked={explain} onChange={(e) => setExplain(e.target.checked)} />
           Подробные пояснения
@@ -476,9 +670,17 @@ export default function Reader() {
             lookupErr={lookupErr}
             saved={saved.has(tok.l ?? "")}
             onSave={saveWord}
-            onSentence={() => runTranslate(sentenceAt(paras[sel.pi].tokens, sel.ti, book.lang), "Предложение")}
-            onParagraph={() => runTranslate(paras[sel.pi].text, "Абзац")}
+            onSentence={translateSentence}
+            onParagraph={() => translateParagraph(sel.pi)}
+            onContext={word ? () => void runContext(word) : null}
+            contextBusy={contextBusy}
           />
+        )}
+        {context && !contextForTranslation && (
+          <section className="card">
+            <ContextMatch state={context} busy={contextBusy}
+              onRetry={() => void runContext(context.selection)} onClear={clearContext} />
+          </section>
         )}
         {req && (
           <TranslationCard
@@ -487,18 +689,23 @@ export default function Reader() {
             tr={tr}
             err={trErr}
             loading={trLoading}
-            wantExplain={explain}
-            onClose={() => setReq(null)}
+            context={contextForTranslation}
+            contextBusy={contextBusy}
+            onRetry={() => context && void runContext(context.selection)}
+            onClear={clearContext}
+            onClose={closeTranslation}
           />
         )}
       </aside>
 
-      {selText && (
+      {selectedText && (
         <div className="selbar" role="region" aria-label="Выделенный текст">
-          <span className="selbar-text" lang={book.lang}>{selText}</span>
-          <button className="btn primary small" onMouseDown={(e) => e.preventDefault()} onClick={() => runTranslate(selText, "Выделенное")}>
+          <span className="selbar-text" lang={book.lang}>{selectedText.text}</span>
+          <button className="btn primary small" onMouseDown={(e) => e.preventDefault()} onClick={translateSelected}>
             Перевести
           </button>
+          {phrase && <button className="btn ghost small" disabled={contextBusy} onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void runContext(phrase)}>Сопоставить</button>}
         </div>
       )}
     </div>

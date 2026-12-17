@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/reader-context.test.mjs",
+    "test:browser": "node tests/reader-context.browser.cjs"
   },
   "dependencies": {
     "react": "^18.3.1",
