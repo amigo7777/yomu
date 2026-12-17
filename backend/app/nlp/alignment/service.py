@@ -1,5 +1,6 @@
 """Optional API alignment with process-local model and bounded concurrency."""
 from dataclasses import asdict
+from contextlib import contextmanager
 import logging
 from threading import Lock
 from ...config import settings
@@ -11,6 +12,25 @@ from .scorer import AlignmentProfile
 log = logging.getLogger(__name__)
 _lock = Lock()
 _aligner = None
+_provider = None
+
+
+@contextmanager
+def embedding_session():
+    """Share one lazy encoder and one non-blocking inference slot per API process."""
+    global _provider
+    if not _lock.acquire(blocking=False):
+        yield None
+        return
+    try:
+        if _provider is None:
+            _provider = LabseEmbeddingProvider(
+                settings.translation_alignment_model,
+                batch_size=settings.translation_alignment_batch_size,
+                local_files_only=settings.translation_alignment_local_files_only)
+        yield _provider
+    finally:
+        _lock.release()
 
 
 def alignment_requested(lang: str, text: str) -> bool:
@@ -22,22 +42,17 @@ def alignment_requested(lang: str, text: str) -> bool:
 
 def try_alignment(result: TranslationResult) -> dict | None:
     global _aligner
-    if not _lock.acquire(blocking=False):
-        return None
     try:
         if len(result.translation) > settings.translation_alignment_max_chars * 4:
             return None
-        if _aligner is None:
-            _aligner = TranslationAligner(
-                LabseEmbeddingProvider(settings.translation_alignment_model,
-                    batch_size=settings.translation_alignment_batch_size,
-                    local_files_only=settings.translation_alignment_local_files_only),
-                profile=AlignmentProfile(length_ratio=2))
-        value = asdict(_aligner.align(result))
-        value["offset_encoding"] = "unicode_codepoint"
-        return value
+        with embedding_session() as provider:
+            if provider is None:
+                return None
+            if _aligner is None:
+                _aligner = TranslationAligner(provider, profile=AlignmentProfile(length_ratio=2))
+            value = asdict(_aligner.align(result))
+            value["offset_encoding"] = "unicode_codepoint"
+            return value
     except Exception:
         log.exception("Optional alignment failed")
         return None
-    finally:
-        _lock.release()
