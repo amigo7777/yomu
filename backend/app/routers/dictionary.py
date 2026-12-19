@@ -31,6 +31,10 @@ def lookup(body: LookupIn, db: Session = Depends(get_db), user: User = Depends(g
     if not isinstance(tok.get("m", []), list) or len(tok.get("m", [])) > 30:
         raise HTTPException(422, "Некорректный токен")
 
+    if body.lang == "en":
+        from ..nlp.en import correct_legacy_token
+        tok = correct_legacy_token(tok)
+
     def mt(word: str, context: str | None) -> tuple[str, str]:
         if body.lang == "en" and not supports_local(
             settings.translation_provider, settings.translation_fallback.strip().lower(),

@@ -102,9 +102,12 @@ def paragraphs(
         select(Paragraph).where(Paragraph.book_id == b.id, Paragraph.idx >= offset, Paragraph.idx < offset + limit)
         .order_by(Paragraph.idx)
     )
-    return [{"idx": p.idx, "text": p.text, "tokens": p.tokens,
-             **({"sentences": [asdict(s) for s in nlp.segment_sentences(p.text, b.lang)]}
-                if b.lang == "en" else {})} for p in rows]
+    if b.lang == "en":
+        from ..nlp.en import correct_legacy_token
+        return [{"idx": p.idx, "text": p.text,
+                 "tokens": [correct_legacy_token(t) for t in p.tokens],
+                 "sentences": [asdict(s) for s in nlp.segment_sentences(p.text, b.lang)]} for p in rows]
+    return [{"idx": p.idx, "text": p.text, "tokens": p.tokens} for p in rows]
 
 
 @router.patch("/{book_id}", response_model=BookOut)

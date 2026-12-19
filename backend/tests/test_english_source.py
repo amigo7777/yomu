@@ -8,9 +8,11 @@ from app.nlp import levels
 from app.nlp.grammar import describe
 from app.providers import FallbackTranslator
 from app.providers.result import SourceSpan, assemble
-from app.routers import books, translate
+from app.routers import books, translate, dictionary
 from app.schemas import TranslateIn, VocabIn
 from app.routers.dictionary import LookupIn
+from app.providers.cache_key import translation_cache_key
+from hashlib import sha256
 from pydantic import ValidationError
 
 
@@ -86,12 +88,40 @@ class EnglishSourceTests(unittest.TestCase):
                 self.assertIsNone(value["level"])
                 self.assertFalse(value["explained"])
                 self.assertIn("child", [w["lemma"] for w in value["words"]])
-                keys.append(db.merge.call_args.args[0].key)
+                self.assertEqual(value["grammar_patterns"], [{
+                    "id": "en_past_continuous", "pattern": "Past Continuous", "surface": "were reading",
+                    "start": 13, "end": 25, "status": "candidate",
+                    "meaning": "Форма прошедшего времени. Be + форма на -ing: действие в процессе.",
+                }])
+                self.assertEqual(value["grammar_offset_encoding"], "unicode_codepoint")
+                key = db.merge.call_args.args[0].key
+                self.assertEqual(key, sha256((translation_cache_key(text, "en", False, target)
+                                              + ":en-nlp-v2:grammar-v1").encode()).hexdigest())
+                self.assertNotEqual(key, sha256((translation_cache_key(text, "en", False, target)
+                                                + ":en-nlp-v1").encode()).hexdigest())
+                keys.append(key)
             self.assertNotEqual(*keys)
             translate.get_explainer.assert_not_called()
         for source,target in (("en", "en"), ("ko", "ja"), ("ja", "ja"), ("ru", "en")):
             with self.assertRaises(ValidationError):
                 TranslateIn(lang=source, text=text, target_lang=target)
+
+    def test_legacy_book_and_word_card_labels_without_reanalysis(self):
+        token = {"s": "reading", "t": "w", "l": "read", "p": "VERB", "pl": "глагол", "m": [
+            {"f": "reading", "l": "read", "p": "VERB",
+             "d": "глагол, настоящее время, причастие, продолженная форма"}]}
+        p = Mock(idx=0, text="reading", tokens=[token])
+        db, user = Mock(), Mock(id=1)
+        db.get.return_value = Mock(id=1, lang="en", status="ready", owner_id=1)
+        db.scalars.return_value = [p]
+        with patch("app.nlp.en._pipeline", side_effect=AssertionError("Must not load model")):
+            row = books.paragraphs(1, db=db, user=user)[0]
+            self.assertEqual(row["tokens"][0]["m"][0]["d"], "глагол, форма на -ing")
+            with patch.object(dictionary.kb, "resolve", return_value={}) as resolve:
+                dictionary.lookup(LookupIn(lang="en", token=token), db, user)
+                self.assertEqual(resolve.call_args.args[2]["m"][0]["d"], "глагол, форма на -ing")
+        self.assertIn("настоящее время", token["m"][0]["d"])  # no in-place DB mutation
+        db.commit.assert_not_called()
 
     def test_new_pairs_reject_remote_provider_before_translation(self):
         primary, fallback = Mock(), Mock()

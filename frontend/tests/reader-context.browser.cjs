@@ -93,7 +93,8 @@ function makeResult(b, reason=null) {
     const out={...baseOut,source_lang:b.lang,target_lang:badTarget?(en?'ru':'en'):b.target_lang};
     badTarget=false;
     if(waitTranslation){waitTranslation=false;await new Promise(r=>releaseTranslation=r)}
-    if(b.lang==='en')return send({...out,translation:b.target_lang==='ja'?'スミス博士が到着した。':'Доктор Смит прибыл.',level:null,alignment:null});
+    if(b.lang==='en')return send({...out,translation:b.target_lang==='ja'?'スミス博士が到着した。':'Доктор Смит прибыл.',level:null,alignment:null,
+      grammar_patterns:[{id:'en_past_simple',pattern:'Past Simple',surface:'arrived',start:10,end:17,meaning:'Форма прошедшего времени. Простая форма.',status:'candidate'}]});
     if(b.text===korean.text)return send({...out,translation:h,alignment:null});
     if(b.text==='問題を解決する')return send({...out,translation:en?'Solve the problem.':'Решить проблему.',alignment:null});
     if(b.text===rain)return send({...out,translation:en?'It was raining.':rainRu,
@@ -407,7 +408,19 @@ function makeResult(b, reason=null) {
   await page.getByText('Доктор Смит прибыл.',{exact:true}).waitFor();
   await btn().waitFor();
   console.log('PASS English source, exact abbreviation sentence and RU/JA switching');
+  // The new English label must be visible separately from the exact surface,
+  // and toggling grammar never creates a translation request.
+  await toggle.check();
+  await translationCard.getByText('Past Simple',{exact:true}).waitFor();
+  await translationCard.getByText('arrived',{exact:true}).waitFor();
+  const grammarRequestCount=calls.translate.length;
+  await toggle.uncheck();
+  assert.equal(await translationCard.getByText('Past Simple',{exact:true}).count(),0);
+  await toggle.check();
+  await translationCard.getByText('Past Simple',{exact:true}).waitFor();
+  assert.equal(calls.translate.length,grammarRequestCount);
+  console.log('PASS English grammar name and toggle without extra translation requests');
   assert.deepEqual(errors,[]);
-  console.log('ALL 18 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 19 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

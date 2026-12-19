@@ -2,7 +2,11 @@ export type Lang = "ja" | "ko" | "en";
 export type TargetLang = "ru" | "en" | "ja";
 export const TARGET_LANGS: Record<Lang, readonly TargetLang[]> = { ja: ["ru", "en"], ko: ["ru", "en"], en: ["ru", "ja"] };
 export const TARGET_LANG_NAME: Record<TargetLang, string> = { ru: "Русский", en: "Английский", ja: "Японский" };
-export type Morph = { f: string; p: string; d: string; l?: string };
+export type Morph = {
+  f: string; p: string; d: string; l?: string;
+  // English analyzer only; head is an original Unicode code-point offset.
+  tag?: string; dep?: string; head?: number;
+};
 export type Token = {
   s: string;
   t: "w" | "x";
