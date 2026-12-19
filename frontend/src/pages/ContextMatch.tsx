@@ -1,8 +1,9 @@
-import type { CodepointRange, ContextLookupIn, ContextLookupOut } from "../api";
+import type { CodepointRange, ContextLookupIn, ContextLookupOut, TargetLang } from "../api";
 import { splitHighlight, suggestedMatch, type SourceSelection } from "../readerContext";
 
 export type ContextState = {
   selection: SourceSelection;
+  targetLang: TargetLang;
   phase: "translation" | "analysis" | "done" | "error";
   input?: ContextLookupIn;
   result?: ContextLookupOut;
@@ -56,7 +57,7 @@ export function ContextMatch({ state, busy, onRetry, onClear }: {
       </div>
       {match ? (
         <>
-          <div className="context-match-value">{match.span.text}</div>
+          <div className="context-match-value" lang={state.targetLang}>{match.span.text}</div>
           {match.candidate ? (
             <div className="context-gloss">
               <div className="muted small">Предложенное словарное значение · {match.candidate.gloss_lang.toUpperCase()}</div>

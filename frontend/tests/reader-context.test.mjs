@@ -12,7 +12,7 @@ const { outputText } = ts.transpileModule(source, {
 const {
   cpLength, cpSlice, validRange, tokenRanges, wordSelection, phraseSelection, rangeRequest,
   sentenceRequest, relativeSelection, makeContextInput, reuseTranslation,
-  responseMatchesInput, suggestedMatch, splitHighlight, ContextCache,
+  responseMatchesInput, suggestedMatch, splitHighlight, translationMatchesLanguage, ContextCache,
 } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 const w = (s, m) => ({ s, t: "w", l: s, ...(m ? { m: m.map(f => ({ f })) } : {}) });
@@ -20,20 +20,22 @@ const x = s => ({ s, t: "x" });
 const para = tokens => ({ idx: 4, text: tokens.map(t => t.s).join(""), tokens });
 const p = para([x("🐈"), w("手"), w("を"), w("上げた"), x("。 "), w("問題"), w("を"), w("解決する"),
                 w("手"), w("が"), w("ある"), x("。")]);
-const translation = text => ({ translation: text });
+const translation = (text, target_lang = "ru", source_lang = "ja") => ({ translation: text, source_lang, target_lang });
+const alignment = (target_lang = "ru", source_lang = "ja") => ({ source_lang, target_lang, offset_encoding: "unicode_codepoint" });
 const direct = { lang: "ja", text: "手を上げた。", source_start: 0, source_end: 1,
   source_kind: "word", offset_encoding: "unicode_codepoint", translation: "🐈 Он поднял руку.",
   target_lang: "ru", alignment: null, mode: "alignment" };
 function resultFor(input = direct) {
-  const target = input.translation, start = cpLength(target.slice(0, target.indexOf("руку")));
+  const target = input.translation, word = input.target_lang === "en" ? "hand" : "руку";
+  const start = cpLength(target.slice(0, target.indexOf(word)));
   return {
     offset_encoding: "unicode_codepoint", source_kind: input.source_kind, mode: "alignment",
     status: "suggested", reason: "span_threshold_and_margin_met",
     context: { source_lang: input.lang, source_text: input.text, source_start: 0, source_end: cpLength(input.text),
       occurrence: { start: input.source_start, end: input.source_end, token: { s: cpSlice(input.text, input.source_start, input.source_end) } },
-      target_status: "available", target: { lang: "ru", text: target, start: 0, end: cpLength(target), scope: "single_sentence" } },
+      target_status: "available", target: { lang: input.target_lang, text: target, start: 0, end: cpLength(target), scope: "single_sentence" } },
     lexical: { assessments: [{ candidate: { gloss: "hand; arm", gloss_lang: "en", reading_match: "match" } }] },
-    word_alignment: { status: "suggested", suggested_span: { start, end: start+4, text: "руку" }, suggested_candidate_index: 0 },
+    word_alignment: { status: "suggested", suggested_span: { start, end: start+cpLength(word), text: word }, suggested_candidate_index: 0 },
   };
 }
 
@@ -50,7 +52,7 @@ test("Unicode ranges distinguish repeated words and supplementary characters", (
 
 test("sentence request rebases the selected occurrence after whitespace and another sentence", () => {
   const sel = wordSelection(p, 0, 8);
-  const req = sentenceRequest(p, sel, "ja");
+  const req = sentenceRequest(p, sel, "ja", "ru");
   assert.equal(req.text, "問題を解決する手がある。");
   assert.deepEqual(relativeSelection(req, p, sel), { start: 7, end: 8 });
   assert.equal("explain" in req, false);
@@ -63,7 +65,7 @@ test("sentence request rebases the selected occurrence after whitespace and anot
 
 test("same text in another paragraph is not a valid translation origin", () => {
   const sel = wordSelection(p, 1, 8);
-  const req = sentenceRequest(p, wordSelection(p, 0, 8), "ja");
+  const req = sentenceRequest(p, wordSelection(p, 0, 8), "ja", "ru");
   assert.equal(relativeSelection(req, p, sel), null);
   assert.equal(makeContextInput(req, p, sel, "ja", translation("способ")), null);
 });
@@ -71,7 +73,7 @@ test("same text in another paragraph is not a valid translation origin", () => {
 test("stale tokenizer stream and bad range cannot guess an occurrence", () => {
   assert.equal(wordSelection({ ...p, text: "変更" }, 0, 1), null);
   assert.equal(phraseSelection(p, { pi: 0, start: -1, end: 3 }), null);
-  assert.equal(rangeRequest(p, { pi: 0, start: 1.5, end: 4 }, "x"), null);
+  assert.equal(rangeRequest(p, { pi: 0, start: 1.5, end: 4 }, "x", "ru"), null);
 });
 
 test("phrase boundaries support exact morphemes but not arbitrary substrings or punctuation", () => {
@@ -84,20 +86,20 @@ test("phrase boundaries support exact morphemes but not arbitrary substrings or 
 test("trimmed request preserves origin and can reuse an aligned paragraph", () => {
   const q = para([x("  "), w("手"), w("を"), w("上げた"), x("。 ")]);
   const sel = wordSelection(q, 4, 1);
-  const req = rangeRequest(q, { pi: 4, start: 0, end: cpLength(q.text) }, "Абзац");
+  const req = rangeRequest(q, { pi: 4, start: 0, end: cpLength(q.text) }, "Абзац", "ru");
   assert.equal(req.text, "手を上げた。");
   assert.deepEqual(req.origin, { pi: 4, start: 2, end: 8 });
   assert.equal(relativeSelection(req, q, sel).start, 0);
-  const sentence = sentenceRequest(q, sel, "ja");
+  const sentence = sentenceRequest(q, sel, "ja", "ru");
   assert.equal(reuseTranslation(req, translation("Он поднял руку."), sentence, q, sel, "ja"), true);
   const longSel = wordSelection(p, 0, 8);
-  const longSentence = sentenceRequest(p, longSel, "ja");
-  const longReq = rangeRequest(p, { pi: 0, start: 0, end: cpLength(p.text) }, "Абзац");
+  const longSentence = sentenceRequest(p, longSel, "ja", "ru");
+  const longReq = rangeRequest(p, { pi: 0, start: 0, end: cpLength(p.text) }, "Абзац", "ru");
   const out = translation("Кошка. Есть способ решить проблему.");
   assert.equal(reuseTranslation(longReq, out, longSentence, p, longSel, "ja"), false);
-  assert.equal(reuseTranslation(longReq, { ...out, alignment: {} }, longSentence, p, longSel, "ja"), true);
-  const partial = rangeRequest(p, longSel, "Выделенное");
-  assert.equal(reuseTranslation(partial, { ...out, alignment: {} }, longSentence, p, longSel, "ja"), false);
+  assert.equal(reuseTranslation(longReq, { ...out, alignment: alignment() }, longSentence, p, longSel, "ja"), true);
+  const partial = rangeRequest(p, longSel, "Выделенное", "ru");
+  assert.equal(reuseTranslation(partial, { ...out, alignment: alignment() }, longSentence, p, longSel, "ja"), false);
 });
 
 test("valid suggestion uses actual target offset including emoji and candidate index", () => {
@@ -157,9 +159,80 @@ test("context cache is bounded, keyed by complete request and does not cache tra
 });
 
 test("API bounds prevent expensive invalid requests", () => {
-  const sel = wordSelection(p, 0, 8), req = sentenceRequest(p, sel, "ja");
+  const sel = wordSelection(p, 0, 8), req = sentenceRequest(p, sel, "ja", "ru");
   assert.equal(makeContextInput(req, p, sel, "ja", translation("x".repeat(4001))), null);
   assert.equal(makeContextInput(req, p, sel, "ja", translation(" ")), null);
   const huge = para([w("手".repeat(201))]);
   assert.equal(wordSelection(huge, 0, 0), null);
+});
+
+test("translation requests carry the selected pair, with strict response validation", () => {
+  const sel = wordSelection(p, 0, 8);
+  const req = sentenceRequest(p, sel, "ja", "en");
+  assert.equal(req.targetLang, "en");
+  const out = translation("There is a way to solve the problem.", "en");
+  const input = makeContextInput(req, p, sel, "ja", out);
+  assert.equal(input.target_lang, "en");
+  assert.equal(input.source_start, 7);
+  for (const bad of [translation(out.translation, "ru"), translation(out.translation, "en", "ko"),
+                     { translation: out.translation }, { ...out, translation: null }]) {
+    assert.equal(translationMatchesLanguage(bad, "ja", "en"), false);
+    assert.equal(makeContextInput(req, p, sel, "ja", bad), null);
+  }
+  assert.equal(translationMatchesLanguage(out, "ja", "en"), true);
+});
+
+test("paragraph reuse requires the same target language and compatible alignment", () => {
+  const sel = wordSelection(p, 0, 8);
+  const en = sentenceRequest(p, sel, "ja", "en");
+  const req = rangeRequest(p, { pi: 0, start: 0, end: cpLength(p.text) }, "Абзац", "en");
+  const out = { ...translation("The cat. There is a way.", "en"), alignment: alignment("en") };
+  assert.equal(reuseTranslation(req, out, en, p, sel, "ja"), true);
+  assert.equal(reuseTranslation({ ...req, targetLang: "ru" }, out, en, p, sel, "ja"), false);
+  for (const bad of [alignment("ru"), alignment("en", "ko"), { ...alignment("en"), offset_encoding: "utf16" }]) {
+    const wrong = { ...out, alignment: bad };
+    assert.equal(makeContextInput(req, p, sel, "ja", wrong).alignment, null);
+    assert.equal(reuseTranslation(req, wrong, en, p, sel, "ja"), false);
+    // Exact sentence is still usable without the foreign alignment.
+    assert.equal(reuseTranslation(en, wrong, en, p, sel, "ja"), true);
+  }
+});
+
+test("Korean to English exact sentence remains usable without sentence alignment", () => {
+  const q = para([w("손을"), x(" "), w("들었다"), x(".")]);
+  const sel = wordSelection(q, 0, 0);
+  const req = sentenceRequest(q, sel, "ko", "en");
+  const out = translation("He raised his hand.", "en", "ko");
+  assert.equal(reuseTranslation(req, out, req, q, sel, "ko"), true);
+  const input = makeContextInput(req, q, sel, "ko", out);
+  assert.equal(input.lang, "ko");
+  assert.equal(input.target_lang, "en");
+  assert.equal(input.alignment, null);
+});
+
+test("cache separates target languages even when translated strings are identical", () => {
+  const cache = new ContextCache();
+  const a = { ...direct, translation: "OK" }, b = { ...a, target_lang: "en" };
+  const ambiguous = { ...resultFor(a), status: "ambiguous" };
+  cache.put(a, ambiguous);
+  assert.ok(cache.get(a));
+  assert.equal(cache.get(b), undefined);
+  assert.equal(responseMatchesInput(b, ambiguous), false);
+  cache.put(b, ambiguous);
+  assert.equal(cache.get(b), undefined);
+  const valid = { ...resultFor(b), status: "ambiguous" };
+  cache.put(b, valid);
+  assert.ok(cache.get(b));
+  const missing = { ...valid, status: "unresolved", context: { ...valid.context, target: null } };
+  assert.equal(responseMatchesInput(b, missing), true);
+});
+
+test("English suggestion must match language, text, and exact target offsets", () => {
+  const input = { ...direct, target_lang: "en", translation: "🐈 He raised his hand." };
+  const result = resultFor(input);
+  assert.equal(suggestedMatch(input, result).span.text, "hand");
+  assert.deepEqual(splitHighlight(input.translation, suggestedMatch(input, result).span), ["🐈 He raised his ", "hand", "."]);
+  result.context.target.lang = "ru";
+  assert.equal(responseMatchesInput(input, result), false);
+  assert.equal(suggestedMatch(input, result), null);
 });

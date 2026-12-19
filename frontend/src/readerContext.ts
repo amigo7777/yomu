@@ -1,11 +1,11 @@
 // Reader offsets are Unicode code points, never DOM/JS UTF-16 indices.
 import type {
-  CodepointRange, ContextCandidate, ContextLookupIn, ContextLookupOut, Lang, Para, Token, TranslateOut,
+  CodepointRange, ContextCandidate, ContextLookupIn, ContextLookupOut, Lang, Para, TargetLang, Token, TranslateOut,
 } from "./api";
 
 export type ParagraphRange = CodepointRange & { pi: number };
 export type SourceSelection = ParagraphRange & { kind: "word" | "phrase" };
-export type TextRequest = { text: string; label: string; origin: ParagraphRange | null };
+export type TextRequest = { text: string; label: string; targetLang: TargetLang; origin: ParagraphRange | null };
 export type SuggestedMatch = { span: CodepointRange & { text: string }; candidate: ContextCandidate | null };
 
 const CLOSERS = /^[」』）)”"’]+$/;
@@ -90,22 +90,22 @@ export function sentenceAt(tokens: Token[], ti: number, lang: Lang): string {
 }
 
 // Normalize the exact selected interval, not a text search for its first occurrence.
-export function rangeRequest(p: Para, range: ParagraphRange, label: string): TextRequest | null {
+export function rangeRequest(p: Para, range: ParagraphRange, label: string, targetLang: TargetLang): TextRequest | null {
   if (!validRange(p.text, range)) return null;
   const raw = cpSlice(p.text, range.start, range.end);
   const text = raw.trim();
   if (!text) return null;
   const start = range.start + cpLength(raw) - cpLength(raw.trimStart());
-  return { text, label, origin: { pi: range.pi, start, end: start + cpLength(text) } };
+  return { text, label, targetLang, origin: { pi: range.pi, start, end: start + cpLength(text) } };
 }
 
-export function sentenceRequest(p: Para, selection: SourceSelection, lang: Lang): TextRequest | null {
+export function sentenceRequest(p: Para, selection: SourceSelection, lang: Lang, targetLang: TargetLang): TextRequest | null {
   if (!hasExactTokens(p) || !validRange(p.text, selection)) return null;
   const ranges = tokenRanges(p.tokens);
   const ti = ranges.findIndex((r) => r.start <= selection.start && selection.start < r.end);
   if (ti < 0) return null;
   const [a, b] = sentenceTokenBounds(p.tokens, ti, lang);
-  const req = rangeRequest(p, { pi: selection.pi, start: ranges[a].start, end: ranges[b].end }, "Предложение");
+  const req = rangeRequest(p, { pi: selection.pi, start: ranges[a].start, end: ranges[b].end }, "Предложение", targetLang);
   return req?.origin && contains(req.origin, selection) ? req : null;
 }
 
@@ -116,14 +116,27 @@ export function relativeSelection(req: TextRequest, p: Para, sel: SourceSelectio
   return { start: sel.start - r.start, end: sel.end - r.start };
 }
 
+// The server echoes the language pair even for cached translations. Never
+// label an old/mismatched response with the currently selected language.
+export function translationMatchesLanguage(tr: TranslateOut, lang: Lang, targetLang: TargetLang): boolean {
+  return tr?.source_lang === lang && tr.target_lang === targetLang && typeof tr.translation === "string";
+}
+
+function usableAlignment(tr: TranslateOut, lang: Lang, targetLang: TargetLang) {
+  const a = tr.alignment;
+  return a?.source_lang === lang && a.target_lang === targetLang &&
+    a.offset_encoding === "unicode_codepoint" ? a : null;
+}
+
 export function makeContextInput(req: TextRequest, p: Para, sel: SourceSelection, lang: Lang, tr: TranslateOut): ContextLookupIn | null {
   const r = relativeSelection(req, p, sel);
-  if (!r || cpLength(req.text) > 1000 || r.end-r.start > 200 ||
+  if (!r || !translationMatchesLanguage(tr, lang, req.targetLang) || cpLength(req.text) > 1000 || r.end-r.start > 200 ||
       !tr.translation.trim() || cpLength(tr.translation) > 4000) return null;
   return {
     lang, text: req.text, source_start: r.start, source_end: r.end,
     source_kind: sel.kind, offset_encoding: "unicode_codepoint",
-    translation: tr.translation, target_lang: "ru", alignment: tr.alignment ?? null, mode: "alignment",
+    translation: tr.translation, target_lang: req.targetLang,
+    alignment: usableAlignment(tr, lang, req.targetLang), mode: "alignment",
   };
 }
 
@@ -131,9 +144,11 @@ export function makeContextInput(req: TextRequest, p: Para, sel: SourceSelection
 // in a multi-sentence paragraph. Reuse an existing exact sentence or aligned text.
 export function reuseTranslation(current: TextRequest | null, tr: TranslateOut | null,
                                  sentence: TextRequest, p: Para, sel: SourceSelection, lang: Lang): boolean {
-  if (!current?.origin || !sentence.origin || !contains(current.origin, sentence.origin) ||
-      !tr || !makeContextInput(current, p, sel, lang, tr)) return false;
-  return Boolean(tr.alignment || (current.origin?.pi === sentence.origin?.pi &&
+  if (!current?.origin || !sentence.origin || current.targetLang !== sentence.targetLang ||
+      !contains(current.origin, sentence.origin) || !tr) return false;
+  const input = makeContextInput(current, p, sel, lang, tr);
+  if (!input) return false;
+  return Boolean(input.alignment || (current.origin?.pi === sentence.origin?.pi &&
     current.origin?.start === sentence.origin?.start && current.origin?.end === sentence.origin?.end &&
     current.text === sentence.text));
 }
@@ -142,12 +157,15 @@ export function responseMatchesInput(input: ContextLookupIn, result: ContextLook
   const c = result.context;
   const o = c?.occurrence;
   const range = { start: c?.source_start, end: c?.source_end };
+  const target = c?.target;
   return result.offset_encoding === input.offset_encoding && result.mode === input.mode &&
     result.source_kind === input.source_kind && c?.source_lang === input.lang &&
     o?.start === input.source_start && o?.end === input.source_end &&
     o?.token?.s === cpSlice(input.text, input.source_start, input.source_end) &&
     validRange(input.text, range) && contains(range, o) &&
-    c.source_text === cpSlice(input.text, range.start, range.end);
+    c.source_text === cpSlice(input.text, range.start, range.end) &&
+    (!target || (target.lang === input.target_lang && validRange(input.translation, target) &&
+      target.text === cpSlice(input.translation, target.start, target.end)));
 }
 
 // Never infer a highlight from ranked_spans[0], lexical.suggested_index, or text.find().
