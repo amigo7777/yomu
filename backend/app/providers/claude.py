@@ -33,7 +33,9 @@ class ClaudeProvider:
         )
         return "".join(b.text for b in r.content if b.type == "text").strip()
 
-    def translate(self, text: str, lang: str) -> str:
+    def translate(self, text: str, lang: str, *, target_lang: str = "ru") -> str:
+        if target_lang != "ru":
+            raise ValueError("Claude provider supports only Russian translation")
         system = (
             f"Ты переводчик с языка «{_LANG[lang]}» на русский для читателей художественных книг. "
             "Переводи точно и естественно, сохраняя тон. Верни только перевод, без комментариев."

@@ -29,7 +29,7 @@ class ContextTranslationTests(unittest.TestCase):
         model._tok = tok
         with patch.object(model, "_load"), patch.object(model, "_sentence", return_value="ru") as run:
             self.assertEqual(model.translate("猫。犬。", "ja"), "ru")
-            run.assert_called_once_with("猫。犬。", contextual=True)
+            run.assert_called_once_with("猫。犬。", contextual=True, target_lang="ru")
         self.assertTrue(all(s.startswith("<2ru> ") and not k["truncation"]
                             and k["add_special_tokens"] for s, k in calls))
 
@@ -45,7 +45,7 @@ class ContextTranslationTests(unittest.TestCase):
         model._tok = Tokenizer()
         with patch.object(model, "_load"), patch.object(model, "_run", return_value="ru") as run:
             self.assertEqual(model.translate("猫。犬。", "ja"), "ru")
-            run.assert_called_once_with("猫。犬。", "ja", 4, contextual=True)
+            run.assert_called_once_with("猫。犬。", "ja", 4, contextual=True, target_lang="ru")
 
     def test_disabled(self):
         model = MadladTranslator()

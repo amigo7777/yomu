@@ -5,6 +5,7 @@ import threading
 from ..config import settings
 from ..nlp import textcheck
 from .context_input import japanese_spans
+from .languages import madlad_input, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
 
 log = logging.getLogger(__name__)
@@ -15,7 +16,7 @@ class DegenerateOutput(RuntimeError):
 
 
 class MadladTranslator:
-    """Локальный перевод моделью MADLAD-400 (Apache 2.0). Язык результата задаётся префиксом <2ru>.
+    """Локальный перевод моделью MADLAD-400 (Apache 2.0). Язык результата задаётся целевым префиксом (<2ru> / <2en>).
 
     Память (3B параметров): bf16/fp16 ≈ 6 ГБ видеопамяти, 8bit ≈ 3–4 ГБ, 4bit ≈ 2–3 ГБ.
     """
@@ -69,10 +70,10 @@ class MadladTranslator:
         self._model = model.eval()
         log.info("MADLAD загружен: device=%s dtype=%s quant=%s", self._device, dtype, quant or "нет")
 
-    def _run(self, text: str, beams: int, strict: bool = False, *, contextual: bool = False) -> str:
+    def _run(self, text: str, beams: int, strict: bool = False, *, contextual: bool = False, target_lang: str = "ru") -> str:
         import torch
 
-        ids = self._tok(f"<2ru> {text}", return_tensors="pt",
+        ids = self._tok(madlad_input(text, target_lang), return_tensors="pt",
                         truncation=not contextual, max_length=400).input_ids
         if contextual and ids.shape[1] > settings.translation_context_max_tokens:
             raise ValueError("Context input exceeds token budget")
@@ -84,43 +85,44 @@ class MadladTranslator:
             out = self._model.generate(input_ids=ids, **kwargs)
         return self._tok.decode(out[0], skip_special_tokens=True)
 
-    def _safe_run(self, text: str, strict: bool = False, *, contextual: bool = False) -> str:
+    def _safe_run(self, text: str, strict: bool = False, *, contextual: bool = False, target_lang: str = "ru") -> str:
         import torch
 
         try:
-            return self._run(text, 4, strict, contextual=contextual)
+            return self._run(text, 4, strict, contextual=contextual, target_lang=target_lang)
         except torch.cuda.OutOfMemoryError:
             log.warning("Не хватило видеопамяти, повтор без beam search")
             gc.collect()
             torch.cuda.empty_cache()
-            return self._run(text, 1, strict, contextual=contextual)
+            return self._run(text, 1, strict, contextual=contextual, target_lang=target_lang)
 
-    def _sentence(self, text: str, *, contextual: bool = False) -> str:
-        out = self._safe_run(text, contextual=contextual)
+    def _sentence(self, text: str, *, contextual: bool = False, target_lang: str = "ru") -> str:
+        out = self._safe_run(text, contextual=contextual, target_lang=target_lang)
         if not textcheck.looks_degenerate(out, text):
             return out
         log.warning("MADLAD зациклился, повтор с ограничением повторов: %.60s", text)
-        out = self._safe_run(text, strict=True, contextual=contextual)
+        out = self._safe_run(text, strict=True, contextual=contextual, target_lang=target_lang)
         if not textcheck.looks_degenerate(out, text):
             return out
         if self.raise_on_degenerate:
             raise DegenerateOutput(text[:60])
         return textcheck.collapse_repeats(out)
 
-    def translate(self, text: str, lang: str) -> str:
-        return self.translate_detailed(text, lang).translation
+    def translate(self, text: str, lang: str, *, target_lang: str = "ru") -> str:
+        return self.translate_detailed(text, lang, target_lang=target_lang).translation
 
-    def translate_detailed(self, text: str, lang: str) -> TranslationResult:
+    def translate_detailed(self, text: str, lang: str, *, target_lang: str = "ru") -> TranslationResult:
+        validate_pair(lang, target_lang)
         with self._lock:
             self._load()
             if lang == "ja" and settings.translation_context_enabled:
                 spans = japanese_spans(text, lambda s: len(self._tok(
-                    f"<2ru> {s}", truncation=False, add_special_tokens=True
+                    madlad_input(s, target_lang), truncation=False, add_special_tokens=True
                 ).input_ids))
-                pairs = ((s, self._sentence(s.text, contextual=True)) for s in spans)
+                pairs = ((s, self._sentence(s.text, contextual=True, target_lang=target_lang)) for s in spans)
             else:
-                pairs = ((s, self._sentence(s.text)) for s in legacy_spans(text, lang))
-            return assemble(text, lang, "ru", self.name, settings.madlad_model, pairs)
+                pairs = ((s, self._sentence(s.text, target_lang=target_lang)) for s in legacy_spans(text, lang))
+            return assemble(text, lang, target_lang, self.name, settings.madlad_model, pairs)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         with self._lock:

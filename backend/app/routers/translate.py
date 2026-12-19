@@ -15,6 +15,7 @@ from ..nlp.grammar_patterns import recognize
 from ..nlp.alignment.service import alignment_requested, try_alignment
 from ..providers import get_explainer, get_translator
 from ..providers.cache_key import translation_cache_key
+from ..providers.languages import supports_english
 from ..schemas import TranslateIn
 
 log = logging.getLogger(__name__)
@@ -46,9 +47,17 @@ def word_levels(db: Session, lang: str, lemmas: list[str]) -> dict[str, str]:
 @router.post("/translate")
 def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     text = body.text.strip()
-    explainer = get_explainer() if body.explain else None
+    target_lang = body.target_lang
+    if target_lang == "en" and not supports_english(
+        settings.translation_provider, settings.translation_fallback.strip().lower(),
+    ):
+        raise HTTPException(503, "English translation requires local MADLAD/NLLB providers")
+    # Legacy explanations produce Russian translations; never call them for English.
+    explainer = get_explainer() if body.explain and target_lang == "ru" else None
 
-    align = alignment_requested(body.lang, text)
+    # The sentence aligner currently supports only ja -> ru. No fabricated
+    # English alignment, and no needless embedding inference for this new pair.
+    align = target_lang == "ru" and alignment_requested(body.lang, text)
 
     def compute():
         tokens = nlp.analyze(body.lang, text)
@@ -75,7 +84,14 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
                 log.exception("Объяснение не получено, показываем разбор по правилам")
         if not translated:
             translator = get_translator()
-            if align:
+            if target_lang == "en":
+                detailed = translator.translate_detailed(text, body.lang, target_lang=target_lang)
+                if (detailed.source_lang != body.lang or detailed.target_lang != target_lang
+                        or detailed.source_text != text):
+                    raise ValueError("Translation result does not match the requested language pair/text")
+                result["translation"], result["source"] = detailed.translation, detailed.provider
+                result["alignment"] = None
+            elif align:
                 detailed = translator.translate_detailed(text, body.lang)
                 result["translation"], result["source"] = detailed.translation, detailed.provider
                 result["alignment"] = try_alignment(detailed)
@@ -85,14 +101,16 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
             result["alignment"] = None
         return result
 
-    key = translation_cache_key(text, body.lang, body.explain and explainer is not None)
+    key = translation_cache_key(text, body.lang, body.explain and explainer is not None, target_lang)
     if body.lang == "ja":
         key += ":ja-nlp-v2:grammar-v1"
     if align:
         key += ":alignment-v1:" + settings.translation_alignment_model
     try:
-        return cached(db, key, compute,
-                      cacheable=lambda value: not align or value.get("alignment") is not None)
+        value = cached(db, key, compute,
+                       cacheable=lambda value: not align or value.get("alignment") is not None)
+        # Add language metadata on read, including legacy Russian cache entries.
+        return {**value, "source_lang": body.lang, "target_lang": target_lang}
     except RuntimeError as e:
         raise HTTPException(503, str(e))
     except Exception as e:
