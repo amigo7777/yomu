@@ -2,6 +2,7 @@ import logging
 from functools import lru_cache
 
 from ..config import settings
+from .languages import supports_english, validate_pair
 
 log = logging.getLogger(__name__)
 
@@ -32,22 +33,31 @@ class FallbackTranslator:
             primary.raise_on_degenerate = True
         self.name = primary.name
 
-    def _call(self, method: str, *args):
+    def _call(self, method: str, *args, **kwargs):
         try:
-            result = getattr(self.primary, method)(*args)
+            result = getattr(self.primary, method)(*args, **kwargs)
             self.name = self.primary.name
             return result
         except Exception as e:  # noqa: BLE001
             log.warning("Основной переводчик %s не справился (%s), перевожу через %s", self.primary.name, e, self.fallback.name)
-            result = getattr(self.fallback, method)(*args)
+            result = getattr(self.fallback, method)(*args, **kwargs)
             self.name = self.fallback.name
             return result
 
-    def translate(self, text: str, lang: str) -> str:
-        return self._call("translate", text, lang)
+    def _translation(self, method: str, text: str, lang: str, target_lang: str):
+        validate_pair(lang, target_lang)
+        if target_lang == "ru":
+            # Preserve the old call contract, including legacy providers.
+            return self._call(method, text, lang)
+        if not supports_english(self.primary.name, self.fallback.name):
+            raise ValueError("English translation requires local MADLAD/NLLB providers")
+        return self._call(method, text, lang, target_lang=target_lang)
 
-    def translate_detailed(self, text: str, lang: str):
-        return self._call("translate_detailed", text, lang)
+    def translate(self, text: str, lang: str, *, target_lang: str = "ru") -> str:
+        return self._translation("translate", text, lang, target_lang)
+
+    def translate_detailed(self, text: str, lang: str, *, target_lang: str = "ru"):
+        return self._translation("translate_detailed", text, lang, target_lang)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         return self._call("translate_word", word, lang, context)

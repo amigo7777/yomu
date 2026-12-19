@@ -41,7 +41,7 @@ class TranslationResultTests(unittest.TestCase):
         model._tok = lambda s, **kw: SimpleNamespace(input_ids=list(s))
         with patch.object(settings, "translation_context_enabled", True), patch.object(model, "_load"), patch.object(model, "_sentence", return_value="Кот и пёс.") as run:
             detailed = model.translate_detailed("猫。犬。", "ja")
-            run.assert_called_once_with("猫。犬。", contextual=True)
+            run.assert_called_once_with("猫。犬。", contextual=True, target_lang="ru")
             self.assertEqual(model.translate("猫。犬。", "ja"), detailed.translation)
 
     def test_nllb_legacy_equivalence(self):

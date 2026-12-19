@@ -3,9 +3,8 @@ import threading
 from ..config import settings
 from ..nlp import textcheck
 from .context_input import japanese_spans
+from .languages import NLLB_SOURCE_CODES, NLLB_TARGET_CODES, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
-
-_CODES = {"ja": "jpn_Jpan", "ko": "kor_Hang"}
 
 
 class NllbTranslator:
@@ -37,10 +36,10 @@ class NllbTranslator:
             model = model.half()
         self._model = model.to(self._device).eval()
 
-    def _run(self, text: str, lang: str, beams: int, *, contextual: bool = False) -> str:
+    def _run(self, text: str, lang: str, beams: int, *, contextual: bool = False, target_lang: str = "ru") -> str:
         import torch
 
-        self._tok.src_lang = _CODES[lang]
+        self._tok.src_lang = NLLB_SOURCE_CODES[lang]
         inputs = self._tok(text, return_tensors="pt", truncation=not contextual,
                            max_length=400).to(self._device)
         if contextual and inputs["input_ids"].shape[1] > settings.translation_context_max_tokens:
@@ -48,29 +47,30 @@ class NllbTranslator:
         with torch.no_grad():
             out = self._model.generate(
                 **inputs,
-                forced_bos_token_id=self._tok.convert_tokens_to_ids("rus_Cyrl"),
+                forced_bos_token_id=self._tok.convert_tokens_to_ids(NLLB_TARGET_CODES[target_lang]),
                 max_new_tokens=textcheck.token_budget(inputs["input_ids"].shape[1]),
                 num_beams=beams,
             )
         return self._tok.batch_decode(out, skip_special_tokens=True)[0]
 
-    def translate(self, text: str, lang: str) -> str:
-        return self.translate_detailed(text, lang).translation
+    def translate(self, text: str, lang: str, *, target_lang: str = "ru") -> str:
+        return self.translate_detailed(text, lang, target_lang=target_lang).translation
 
-    def translate_detailed(self, text: str, lang: str) -> TranslationResult:
+    def translate_detailed(self, text: str, lang: str, *, target_lang: str = "ru") -> TranslationResult:
+        validate_pair(lang, target_lang)
         with self._lock:
             self._load()
             if lang == "ja" and settings.translation_context_enabled:
-                self._tok.src_lang = _CODES[lang]
+                self._tok.src_lang = NLLB_SOURCE_CODES[lang]
                 spans = japanese_spans(text, lambda s: len(self._tok(
                     s, truncation=False, add_special_tokens=True
                 ).input_ids))
                 pairs = ((s, textcheck.collapse_repeats(
-                    self._run(s.text, lang, 4, contextual=True))) for s in spans)
+                    self._run(s.text, lang, 4, contextual=True, target_lang=target_lang))) for s in spans)
             else:
-                pairs = ((s, textcheck.collapse_repeats(self._run(s.text, lang, 4)))
+                pairs = ((s, textcheck.collapse_repeats(self._run(s.text, lang, 4, target_lang=target_lang)))
                          for s in legacy_spans(text, lang))
-            return assemble(text, lang, "ru", self.name, settings.nllb_model, pairs)
+            return assemble(text, lang, target_lang, self.name, settings.nllb_model, pairs)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
         with self._lock:

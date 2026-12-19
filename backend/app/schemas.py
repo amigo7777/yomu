@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from .providers.languages import SourceLanguage, TargetLanguage
+
 
 class Credentials(BaseModel):
     email: str = Field(min_length=3, max_length=255)
@@ -35,9 +37,10 @@ class BookPatch(BaseModel):
 
 
 class TranslateIn(BaseModel):
-    lang: str = Field(pattern="^(ja|ko)$")
+    lang: SourceLanguage
     text: str = Field(min_length=1, max_length=3000)
     explain: bool = True
+    target_lang: TargetLanguage = "ru"
 
 
 class VocabIn(BaseModel):
