@@ -235,7 +235,7 @@ class TranslationLanguageApiTests(unittest.TestCase):
             with self.subTest(target=bad), self.assertRaises(ValidationError):
                 TranslateIn(lang="ja", text="猫。", target_lang=bad)
 
-    def test_english_legacy_explain_flag_never_calls_claude_or_sentence_alignment(self):
+    def test_english_legacy_explain_flag_never_calls_claude_with_alignment_disabled(self):
         value = self.request(target_lang="en", explain=True)
         self.assertEqual(value["translation"], "Cat.")
         self.assertEqual((value["source_lang"], value["target_lang"], value["source"]), ("ja", "en", "nllb"))
@@ -245,7 +245,7 @@ class TranslationLanguageApiTests(unittest.TestCase):
         self.translator.translate_detailed.assert_called_once_with("猫。", "ja", target_lang="en")
         self.translator.translate.assert_not_called()
         self.explainer.assert_not_called()
-        self.align_requested.assert_not_called()
+        self.align_requested.assert_called_once_with("ja", "猫。", "en")
         route.try_alignment.assert_not_called()
 
     def test_ru_default_identical_cache_and_english_separate(self):

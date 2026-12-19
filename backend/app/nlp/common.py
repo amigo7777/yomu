@@ -91,6 +91,9 @@ def split_sentences(text: str, lang: str) -> list[str]:
     """Compatibility wrapper used by translation providers."""
     if lang == "ja":
         return [segment.text for segment in segment_japanese_sentences(text)]
+    if lang == "en":
+        from .english import segment_english_sentences
+        return [segment.text for segment in segment_english_sentences(text)]
 
     pattern = _KO_PATTERN if lang == "ko" else re.compile(
         rf"[^{re.escape('.!?。')}\n]*[{re.escape('.!?。')}]+"

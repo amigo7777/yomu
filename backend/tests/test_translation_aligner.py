@@ -70,7 +70,7 @@ class AlignmentTests(unittest.TestCase):
         self.assertIsNone(aligned.units[0].target_start)
 
     def test_unsupported_language(self):
-        result = assemble("","en","ru","test","test",[])
+        result = assemble("","fr","ru","test","test",[])
         with self.assertRaises(ValueError):
             TranslationAligner(FakeEncoder({})).align(result)
 

@@ -55,9 +55,7 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
     # Legacy explanations produce Russian translations; never call them for English.
     explainer = get_explainer() if body.explain and target_lang == "ru" else None
 
-    # The sentence aligner currently supports only ja -> ru. No fabricated
-    # English alignment, and no needless embedding inference for this new pair.
-    align = target_lang == "ru" and alignment_requested(body.lang, text)
+    align = alignment_requested(body.lang, text, target_lang)
 
     def compute():
         tokens = nlp.analyze(body.lang, text)
@@ -90,7 +88,7 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
                         or detailed.source_text != text):
                     raise ValueError("Translation result does not match the requested language pair/text")
                 result["translation"], result["source"] = detailed.translation, detailed.provider
-                result["alignment"] = None
+                result["alignment"] = try_alignment(detailed) if align else None
             elif align:
                 detailed = translator.translate_detailed(text, body.lang)
                 result["translation"], result["source"] = detailed.translation, detailed.provider
@@ -105,7 +103,10 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
     if body.lang == "ja":
         key += ":ja-nlp-v2:grammar-v1"
     if align:
-        key += ":alignment-v1:" + settings.translation_alignment_model
+        # Keep ja->ru cache keys byte-for-byte unchanged. English gets its
+        # own version, separate from the pre-6.2 translation-only cache.
+        version = "alignment-en-v1" if target_lang == "en" else "alignment-v1"
+        key += f":{version}:" + settings.translation_alignment_model
     try:
         value = cached(db, key, compute,
                        cacheable=lambda value: not align or value.get("alignment") is not None)
