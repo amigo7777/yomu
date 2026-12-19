@@ -1,8 +1,9 @@
-"""Token-budgeted Japanese context groups for a single source paragraph."""
+"""Token-budgeted context groups for a single source paragraph."""
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .common import SentenceSegment, segment_japanese_sentences
+from .common import SentenceSegment
+from .languages import SentenceSegmenter, get_language_module
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,12 +27,15 @@ class ContextGroupBuilder:
         *,
         max_tokens: int = 400,
         max_sentences: int = 4,
+        segmenter: SentenceSegmenter | None = None,
     ) -> None:
         if max_tokens < 1 or max_sentences < 1:
             raise ValueError("Group limits must be positive")
         self.count_tokens = count_tokens
         self.max_tokens = max_tokens
         self.max_sentences = max_sentences
+        # Default preserves the public Japanese builder contract.
+        self.segmenter = segmenter if segmenter is not None else get_language_module("ja").segmenter
 
     def build(self, paragraph: str) -> list[ContextGroup]:
         """Greedily group adjacent sentences without truncating source text.
@@ -55,7 +59,7 @@ class ContextGroupBuilder:
                 ))
                 pending.clear()
 
-        for sentence in segment_japanese_sentences(paragraph):
+        for sentence in self.segmenter(paragraph):
             if len(pending) >= self.max_sentences:
                 flush()
             if pending:

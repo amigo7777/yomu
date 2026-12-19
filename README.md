@@ -50,6 +50,15 @@ docker compose up --build
 [English Sentence Alignment](docs/english-sentence-alignment.md),
 [Reader Translation Language](docs/reader-translation-language.md).
 
+### Языковые модули (этап 6.4)
+
+Общий реестр `app.nlp.languages` выбирает сегментатор и доступные
+возможности исходного языка: существующий анализатор, распознавание
+грамматики, правила импорта текста и разрешение контекстного перевода.
+Модули ja/ko поддерживают чтение, ru/en — только сегментацию.
+Перечень доступных пар моделей и выравнивания остаётся отдельным.
+Подробности: [Language Modules](docs/language-modules.md).
+
 ## Сравнение моделей перевода
 
 ```bash

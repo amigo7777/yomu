@@ -1,9 +1,9 @@
-"""Prepare Japanese model inputs without silently truncating source text."""
+"""Prepare context-enabled model inputs without silently truncating source text."""
 from collections.abc import Callable
 import re
 
 from ..config import settings
-from ..nlp.common import segment_japanese_sentences
+from ..nlp.languages import get_language_module, get_source_module
 from .result import SourceSpan
 from ..nlp.context import ContextBudgetError, ContextGroupBuilder
 
@@ -33,11 +33,15 @@ def _split_long(text: str, count: Callable[[str], int], limit: int) -> list[str]
     return parts
 
 
-def japanese_spans(text: str, count: Callable[[str], int]) -> list[SourceSpan]:
+def contextual_spans(text: str, lang: str, count: Callable[[str], int]) -> list[SourceSpan]:
+    if not get_source_module(lang).contextual_translation:
+        raise ValueError(f"Context grouping is not enabled for {lang}")
+    segmenter = get_language_module(lang).segmenter
     limit = settings.translation_context_max_tokens
     builder = ContextGroupBuilder(
         count, max_tokens=limit,
         max_sentences=settings.translation_context_max_sentences,
+        segmenter=segmenter,
     )
     result = []
     # Blank lines delimit paragraphs; single newlines may be PDF line wraps.
@@ -54,7 +58,7 @@ def japanese_spans(text: str, count: Callable[[str], int]) -> list[SourceSpan]:
                 result.extend(SourceSpan(g.text, origin + g.start, origin + g.end)
                               for g in builder.build(source))
                 pending.clear()
-        for sentence in segment_japanese_sentences(paragraph):
+        for sentence in segmenter(paragraph):
             if count(sentence.text) > limit:
                 flush()
                 offset = base + sentence.start
@@ -65,6 +69,11 @@ def japanese_spans(text: str, count: Callable[[str], int]) -> list[SourceSpan]:
                 pending.append(sentence)
         flush()
     return result
+
+
+def japanese_spans(text: str, count: Callable[[str], int]) -> list[SourceSpan]:
+    """Compatibility entry point used by existing scripts and tests."""
+    return contextual_spans(text, "ja", count)
 
 
 def japanese_inputs(text: str, count: Callable[[str], int]) -> list[str]:

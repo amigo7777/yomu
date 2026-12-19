@@ -2,7 +2,8 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from ..common import SentenceSegment, segment_japanese_sentences, split_sentences
+from ..common import SentenceSegment
+from ..languages import segment_sentences
 
 
 @dataclass(frozen=True)
@@ -48,18 +49,6 @@ def word_occurrences(text: str, tokens: Sequence[dict]) -> list[WordOccurrence]:
         pos = end
     if pos != len(text):
         raise ValueError("Token stream does not cover source text")
-    return result
-
-
-def _sentences(text: str, lang: str) -> list[SentenceSegment]:
-    if lang == "ja":
-        return segment_japanese_sentences(text)
-    result = []
-    cursor = 0
-    for sentence in split_sentences(text, lang):
-        start = text.index(sentence, cursor)
-        cursor = start + len(sentence)
-        result.append(SentenceSegment(len(result), sentence, start, cursor))
     return result
 
 
@@ -143,7 +132,7 @@ def build_context(source: str, lang: str, occurrences: Sequence[WordOccurrence],
     if (not _span(occurrence.start, occurrence.end, len(source))
             or source[occurrence.start:occurrence.end] != occurrence.token.get("s")):
         raise ValueError("Occurrence text or offsets do not match source")
-    sentences = _sentences(source, lang)
+    sentences = segment_sentences(source, lang)
     sentence = next((s for s in sentences if s.start <= occurrence.start < occurrence.end <= s.end), None)
     if sentence is None:
         raise ValueError("Occurrence is not contained in a source sentence")

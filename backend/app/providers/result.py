@@ -49,11 +49,8 @@ def assemble(text: str, source_lang: str, target_lang: str, provider: str,
 
 
 def legacy_spans(text: str, lang: str) -> list[SourceSpan]:
-    from ..nlp.common import split_sentences
-    spans = []
-    cursor = 0
-    for sentence in split_sentences(text, lang) or [text]:
-        start = text.index(sentence, cursor)
-        cursor = start + len(sentence)
-        spans.append(SourceSpan(sentence, start, cursor))
-    return spans
+    from ..nlp import segment_sentences
+    segments = segment_sentences(text, lang)
+    # Retain the old fallback for empty/whitespace-only model inputs.
+    return ([SourceSpan(s.text, s.start, s.end) for s in segments]
+            or [SourceSpan(text, 0, len(text))])
