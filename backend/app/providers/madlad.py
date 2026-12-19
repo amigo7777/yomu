@@ -3,8 +3,8 @@ import logging
 import threading
 
 from ..config import settings
-from ..nlp import textcheck
-from .context_input import japanese_spans
+from ..nlp import get_source_module, textcheck
+from .context_input import contextual_spans
 from .languages import madlad_input, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
 
@@ -115,8 +115,8 @@ class MadladTranslator:
         validate_pair(lang, target_lang)
         with self._lock:
             self._load()
-            if lang == "ja" and settings.translation_context_enabled:
-                spans = japanese_spans(text, lambda s: len(self._tok(
+            if settings.translation_context_enabled and get_source_module(lang).contextual_translation:
+                spans = contextual_spans(text, lang, lambda s: len(self._tok(
                     madlad_input(s, target_lang), truncation=False, add_special_tokens=True
                 ).input_ids))
                 pairs = ((s, self._sentence(s.text, contextual=True, target_lang=target_lang)) for s in spans)

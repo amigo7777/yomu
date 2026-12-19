@@ -3,14 +3,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .providers.languages import SourceLanguage as SourceLang, TargetLanguage as TargetLang
 from .nlp.wsd.context import WordContext
 from .nlp.wsd.resolver import CandidateAssessment
 from .nlp.wsd.semantic import RankedCandidate, SemanticRankingProfile
 from .nlp.wsd.word_alignment import RankedSpan, TargetSpan, WordAlignmentProfile
 
 Offset = Annotated[int, Field(strict=True, ge=0, le=4000)]
-SourceLang = Literal["ja", "ko"]
-TargetLang = Literal["ru", "en"]
 SourceKind = Literal["word", "phrase"]
 LookupMode = Literal["lexical", "semantic", "alignment"]
 
