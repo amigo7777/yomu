@@ -39,8 +39,10 @@ docker compose up --build
 умолчанию, либо `en`). Локальные MADLAD-400 и NLLB-200 поддерживают новые
 пары ja → en и ko → en. Reader и словарные карточки пока используют русский,
 а новые пары доступны через Swagger/API. Пояснения и локальные грамматические
-метки не переводятся на английский. Для английского пока нет sentence alignment.
-Подробности и эксперимент: [Translation Language Pairs](docs/translation-language-pairs.md).
+метки не переводятся на английский. Для ja → en доступно выравнивание предложений при включённом
+`TRANSLATION_ALIGNMENT_ENABLED`; для ko → en пока только перевод.
+Подробности: [Translation Language Pairs](docs/translation-language-pairs.md) и
+[English Sentence Alignment](docs/english-sentence-alignment.md).
 
 ## Сравнение моделей перевода
 

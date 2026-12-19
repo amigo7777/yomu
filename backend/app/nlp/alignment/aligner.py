@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from ..common import SentenceSegment, segment_japanese_sentences
+from ..english import segment_english_sentences
 from ..russian import segment_russian_sentences
 from ...providers.result import TranslationResult
 from .base import EmbeddingProvider
@@ -17,7 +18,8 @@ class TranslationAligner:
         self.provider = embedding_provider
         self.dynamic = DynamicProgrammingAligner(max_group_size)
         self.profile = profile or AlignmentProfile()
-        self.segmenters = {"ja": segment_japanese_sentences, "ru": segment_russian_sentences}
+        self.segmenters = {"ja": segment_japanese_sentences, "ru": segment_russian_sentences,
+                           "en": segment_english_sentences}
         self.segmenters.update(segmenters or {})
 
     def align(self, result: TranslationResult) -> AlignmentResult:

@@ -13,6 +13,8 @@ log = logging.getLogger(__name__)
 _lock = Lock()
 _aligner = None
 _provider = None
+# Enable only pairs with a supported source segmenter and an implemented target segmenter.
+SUPPORTED_ALIGNMENT_PAIRS = frozenset({("ja", "ru"), ("ja", "en")})
 
 
 @contextmanager
@@ -33,8 +35,9 @@ def embedding_session():
         _lock.release()
 
 
-def alignment_requested(lang: str, text: str) -> bool:
-    return (settings.translation_alignment_enabled and lang == "ja"
+def alignment_requested(lang: str, text: str, target_lang: str = "ru") -> bool:
+    return (settings.translation_alignment_enabled
+            and (lang, target_lang) in SUPPORTED_ALIGNMENT_PAIRS
             and len(text) <= settings.translation_alignment_max_chars
             and settings.translation_provider in ("madlad", "nllb")
             and settings.translation_fallback.strip().lower() in ("", "madlad", "nllb"))
@@ -43,12 +46,16 @@ def alignment_requested(lang: str, text: str) -> bool:
 def try_alignment(result: TranslationResult) -> dict | None:
     global _aligner
     try:
+        if (result.source_lang, result.target_lang) not in SUPPORTED_ALIGNMENT_PAIRS:
+            return None
         if len(result.translation) > settings.translation_alignment_max_chars * 4:
             return None
         with embedding_session() as provider:
             if provider is None:
                 return None
             if _aligner is None:
+                # Keep the existing ja->ru scoring; use the same provisional
+                # character-length prior for ja->en until corpus calibration.
                 _aligner = TranslationAligner(provider, profile=AlignmentProfile(length_ratio=2))
             value = asdict(_aligner.align(result))
             value["offset_encoding"] = "unicode_codepoint"
