@@ -1,11 +1,11 @@
 import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, Book, errMsg, GrammarView, Lang, LookupCard, Para, Token, TranslateOut } from "../api";
+import { api, Book, errMsg, GrammarView, Lang, LookupCard, Para, TargetLang, Token, TranslateOut } from "../api";
 import "../kb.css";
 import {
   ContextCache, cpLength, cpSlice, makeContextInput, phraseSelection, rangeRequest,
   relativeSelection, responseMatchesInput, reuseTranslation, sentenceAt, sentenceRequest,
-  suggestedMatch, tokenRanges, wordSelection,
+  suggestedMatch, tokenRanges, translationMatchesLanguage, wordSelection,
   type ParagraphRange, type SourceSelection, type TextRequest,
 } from "../readerContext";
 import { ContextMatch, Highlight, type ContextState } from "./ContextMatch";
@@ -222,7 +222,8 @@ function TranslationCard(props: {
   onClose: () => void;
 }) {
   const { req, showGrammar, lang, tr, err, loading, context, contextBusy, onRetry, onClear, onClose } = props;
-  const match = context?.input && context.result && context.input.text === req.text &&
+  const match = context?.input && context.result && context.input.target_lang === req.targetLang &&
+    context.input.text === req.text &&
     context.input.translation === tr?.translation ? suggestedMatch(context.input, context.result) : null;
   const sourceRange = context && req.origin && context.selection.pi === req.origin.pi &&
     req.origin.start <= context.selection.start && context.selection.end <= req.origin.end
@@ -239,10 +240,11 @@ function TranslationCard(props: {
       {!tr && context && <ContextMatch state={context} busy={contextBusy} onRetry={onRetry} onClear={onClear} />}
       {tr && (
         <>
-          <p className="ru"><Highlight text={tr.translation} range={match?.span ?? null} className="context-target" /></p>
+          <p className="ru" lang={req.targetLang}><Highlight text={tr.translation} range={match?.span ?? null} className="context-target" /></p>
           {context && <ContextMatch state={context} busy={contextBusy} onRetry={onRetry} onClear={onClear} />}
           <div className="facts">
             <span className="badge">{tr.source === "claude" ? "Claude" : "Локальный перевод"}</span>
+            <span className="badge">{req.targetLang.toUpperCase()}</span>
             {tr.level && <span className="badge">{tr.level}</span>}
           </div>
           {showGrammar && (
@@ -326,6 +328,7 @@ function ReaderBook({ id }: { id: string }) {
   const [lookupErr, setLookupErr] = useState("");
 
   const [showGrammar, setShowGrammar] = useState(true);
+  const [targetLang, setTargetLang] = useState<TargetLang>("ru");
   const [req, setReq] = useState<TextRequest | null>(null);
   const [tr, setTr] = useState<TranslateOut | null>(null);
   const [trErr, setTrErr] = useState("");
@@ -429,8 +432,11 @@ function ReaderBook({ id }: { id: string }) {
     setTrErr("");
     setTrLoading(true);
     try {
-      const out = await api.translate(book.lang, next.text, false);
+      const out = await api.translate(book.lang, next.text, false, next.targetLang);
       if (seq !== reqSeq.current) return null;
+      if (!translationMatchesLanguage(out, book.lang, next.targetLang)) {
+        throw new Error("Сервер вернул перевод без нужной языковой пары. Обновите API и повторите.");
+      }
       setTr(out);
       return out;
     } catch (e) {
@@ -449,31 +455,31 @@ function ReaderBook({ id }: { id: string }) {
   const translateParagraph = useCallback((pi: number) => {
     const p = paras[pi];
     if (!p) return;
-    const next = rangeRequest(p, { pi, start: 0, end: cpLength(p.text) }, "Абзац");
+    const next = rangeRequest(p, { pi, start: 0, end: cpLength(p.text) }, "Абзац", targetLang);
     if (next) runTranslate(next);
-  }, [paras, runTranslate]);
+  }, [paras, runTranslate, targetLang]);
 
   function translateSentence() {
     if (!sel || !book) return;
     const p = paras[sel.pi];
     const word = wordSelection(p, sel.pi, sel.ti);
-    const next = word && sentenceRequest(p, word, book.lang);
-    runTranslate(next || { text: sentenceAt(p.tokens, sel.ti, book.lang), label: "Предложение", origin: null });
+    const next = word && sentenceRequest(p, word, book.lang, targetLang);
+    runTranslate(next || { text: sentenceAt(p.tokens, sel.ti, book.lang), label: "Предложение", targetLang, origin: null });
   }
 
   function translateSelected() {
     if (!selectedText) return;
     const r = selectedText.range;
-    const next = r && paras[r.pi] && rangeRequest(paras[r.pi], r, "Выделенное");
+    const next = r && paras[r.pi] && rangeRequest(paras[r.pi], r, "Выделенное", targetLang);
     runTranslate(next && next.text === selectedText.text
-      ? next : { text: selectedText.text, label: "Выделенное", origin: null });
+      ? next : { text: selectedText.text, label: "Выделенное", targetLang, origin: null });
   }
 
   async function runContext(selection: SourceSelection) {
     if (!book || contextRunning.current) return;
     const p = paras[selection.pi];
     if (!p) return;
-    const sentence = sentenceRequest(p, selection, book.lang);
+    const sentence = sentenceRequest(p, selection, book.lang, targetLang);
     const seq = ++contextSeq.current;
     // Keep the ordinary word card for a word; a phrase is not a dictionary lemma.
     if (selection.kind === "phrase") {
@@ -486,7 +492,7 @@ function ReaderBook({ id }: { id: string }) {
     const current = () => seq === contextSeq.current;
     try {
       if (!sentence || cpLength(sentence.text) > 1000) {
-        setContext({ selection, phase: "error", error: "Не удалось выделить одно допустимое предложение (до 1000 символов)." });
+        setContext({ selection, targetLang, phase: "error", error: "Не удалось выделить одно допустимое предложение (до 1000 символов)." });
         return;
       }
       let next = sentence;
@@ -497,31 +503,31 @@ function ReaderBook({ id }: { id: string }) {
         next = req!;
         out = tr!;
       } else {
-        setContext({ selection, phase: "translation" });
+        setContext({ selection, targetLang, phase: "translation" });
         out = await loadTranslation(next);
       }
       if (!current()) return;
       if (!out) {
-        setContext({ selection, phase: "error", error: "Не удалось получить перевод предложения." });
+        setContext({ selection, targetLang, phase: "error", error: "Не удалось получить перевод предложения." });
         return;
       }
       const input = makeContextInput(next, p, selection, book.lang, out);
       if (!input) {
-        setContext({ selection, phase: "error", error: "Перевод или исходные границы не подходят для сопоставления." });
+        setContext({ selection, targetLang, phase: "error", error: "Перевод или исходные границы не подходят для сопоставления." });
         return;
       }
-      setContext({ selection, phase: "analysis", input });
+      setContext({ selection, targetLang, phase: "analysis", input });
       const result = contextCache.current.get(input) ?? await api.contextLookup(input);
       if (!current()) return;
       if (!responseMatchesInput(input, result) ||
           (result.status === "suggested" && !suggestedMatch(input, result))) {
-        setContext({ selection, phase: "error", error: "Ответ не соответствует выделению. Подсветка отключена." });
+        setContext({ selection, targetLang, phase: "error", error: "Ответ не соответствует выделению. Подсветка отключена." });
         return;
       }
       contextCache.current.put(input, result);
-      setContext({ selection, phase: "done", input, result });
+      setContext({ selection, targetLang, phase: "done", input, result });
     } catch (e) {
-      if (current()) setContext({ selection, phase: "error", error: errMsg(e) });
+      if (current()) setContext({ selection, targetLang, phase: "error", error: errMsg(e) });
     } finally {
       contextRunning.current = false;
       setContextBusy(false);
@@ -535,6 +541,14 @@ function ReaderBook({ id }: { id: string }) {
     setTr(null);
     setTrLoading(false);
     setTrErr("");
+  }
+
+  function changeTargetLanguage(next: TargetLang) {
+    if (next === targetLang) return;
+    // Invalidate both stages synchronously. An already-running context request
+    // retains its busy slot until completion, but its result cannot update UI.
+    closeTranslation();
+    setTargetLang(next);
   }
 
   useEffect(() => {
@@ -563,7 +577,7 @@ function ReaderBook({ id }: { id: string }) {
           prefix.setEnd(r.startContainer, r.startOffset);
           const raw = r.toString(), start = cpLength(prefix.toString()), end = start + cpLength(raw);
           if (cpSlice(p.text, start, end) === raw) {
-            const next = rangeRequest(p, { pi, start, end }, "Выделенное");
+            const next = rangeRequest(p, { pi, start, end }, "Выделенное", targetLang);
             if (next?.text === text) range = next.origin;
           }
         }
@@ -576,7 +590,7 @@ function ReaderBook({ id }: { id: string }) {
     };
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
-  }, [paras, context, clearContext]);
+  }, [paras, context, clearContext, targetLang]);
 
   function onTextClick(e: ReactMouseEvent) {
     if (window.getSelection()?.toString().trim()) return;
@@ -623,7 +637,8 @@ function ReaderBook({ id }: { id: string }) {
     ? phraseSelection(paras[selectedText.range.pi], selectedText.range) : null;
   const hasPanel = Boolean(tok || req || context);
   // A context result is rendered only alongside the translation request it belongs to.
-  const contextForTranslation = context && req?.origin && context.selection.pi === req.origin.pi &&
+  const contextForTranslation = context && req?.origin && context.targetLang === req.targetLang &&
+    context.selection.pi === req.origin.pi &&
     relativeSelection(req, paras[context.selection.pi], context.selection) ? context : null;
 
   return (
@@ -671,10 +686,19 @@ function ReaderBook({ id }: { id: string }) {
       </article>
 
       <aside ref={panelRef} className="panel" aria-label="Перевод и пояснения">
-        <label className="inline small explain-toggle">
-          <input type="checkbox" checked={showGrammar} onChange={(e) => setShowGrammar(e.target.checked)} />
-          Грамматический разбор
-        </label>
+        <div className="reader-settings">
+          <label className="inline small">
+            Язык перевода
+            <select value={targetLang} onChange={(e) => changeTargetLanguage(e.target.value as TargetLang)}>
+              <option value="ru">Русский</option>
+              <option value="en">Английский</option>
+            </select>
+          </label>
+          <label className="inline small explain-toggle">
+            <input type="checkbox" checked={showGrammar} onChange={(e) => setShowGrammar(e.target.checked)} />
+            Грамматический разбор
+          </label>
+        </div>
         {!hasPanel && <p className="muted hint">Нажмите на слово, чтобы увидеть чтение и перевод. Выделите фразу, чтобы перевести её целиком.</p>}
         {tok && sel && (
           <WordCard

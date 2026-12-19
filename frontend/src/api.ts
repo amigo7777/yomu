@@ -1,4 +1,5 @@
 export type Lang = "ja" | "ko";
+export type TargetLang = "ru" | "en";
 export type Morph = { f: string; p: string; d: string; l?: string };
 export type Token = {
   s: string;
@@ -36,7 +37,7 @@ export type CodepointRange = { start: number; end: number };
 export type SentenceSegment = CodepointRange & { index: number; text: string };
 export type SentenceAlignment = {
   source_lang: Lang;
-  target_lang: "ru" | "en";
+  target_lang: TargetLang;
   offset_encoding: "unicode_codepoint";
   source_segments: SentenceSegment[];
   target_segments: SentenceSegment[];
@@ -52,6 +53,8 @@ export type SentenceAlignment = {
   }[];
 };
 export type TranslateOut = {
+  source_lang: Lang;
+  target_lang: TargetLang;
   translation: string;
   source: string;
   level: string | null;
@@ -70,7 +73,7 @@ export type ContextLookupIn = {
   source_kind: "word" | "phrase";
   offset_encoding: "unicode_codepoint";
   translation: string;
-  target_lang: "ru";
+  target_lang: TargetLang;
   alignment: SentenceAlignment | null;
   mode: "alignment";
 };
@@ -229,8 +232,8 @@ export const api = {
 
   lookup: (lang: Lang, token: Token, context: string) =>
     request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: context.slice(0, 400) }) }),
-  translate: (lang: Lang, text: string, explain: boolean) =>
-    request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain }) }),
+  translate: (lang: Lang, text: string, explain: boolean, targetLang: TargetLang = "ru") =>
+    request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain, target_lang: targetLang }) }),
   contextLookup: (body: ContextLookupIn) =>
     request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
 

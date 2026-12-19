@@ -9,6 +9,7 @@ const x = s => ({s,t:'x'});
 const hand = '手を上げた。', method = '問題を解決する手がある。';
 const rain = '雨が降っていた。', rainRu = 'Шёл дождь.';
 const handRu = 'Он поднял руку.', methodRu = 'Есть способ решить проблему.';
+const handEn = 'He raised his hand.', methodEn = 'There is a way to solve the problem.';
 const toks1 = [w('手'),w('を'),w('上げた','上げる'),x('。')];
 const toks2 = [w('問題'),w('を'),w('解決する','解決する'),w('手'),w('が'),w('ある'),x('。')];
 const para = (idx,tokens) => ({idx,text:tokens.map(t=>t.s).join(''),tokens});
@@ -16,15 +17,17 @@ const paras = [para(0,[...toks1,...toks2]),para(1,[x('🐈'),...toks1]),para(2,[
 const len = s => Array.from(s).length;
 const sub = (s,a,b) => Array.from(s).slice(a,b).join('');
 const baseOut = {source:'madlad',level:'N5',notes:[],tip:'',explained:false,words:[]};
+const korean = para(0,[w('손을'),x(' '),w('들었다'),x('.')]);
 const book = {id:1,title:'Проверка контекстного Reader',lang:'ja',visibility:'private',status:'ready',error:null,paragraphs_count:4,is_owner:false,created_at:'2026-12-17'};
 const card = {kind:'word',source:'dict',trust:'dictionary',title:'手',lemma:'手',reading:'て',romanization:'te',pos:'существительное',translation:'рука',level:'N5',grammar:null,name:null,entries:[{headword:'手',reading:'て',en:['hand; arm'],ru:['рука'],level:'N5'}],parts:[],kanji:[],notice:null};
-function segments() {
- const a=len(hand),b=len(handRu)+1;
- return {source_lang:'ja',target_lang:'ru',offset_encoding:'unicode_codepoint',
+function segments(targetLang) {
+ const h=targetLang==='en'?handEn:handRu, m=targetLang==='en'?methodEn:methodRu;
+ const a=len(hand),b=len(h)+1;
+ return {source_lang:'ja',target_lang:targetLang,offset_encoding:'unicode_codepoint',
  source_segments:[{index:0,start:0,end:a,text:hand},{index:1,start:a,end:len(hand+method),text:method}],
- target_segments:[{index:0,start:0,end:b-1,text:handRu},{index:1,start:b,end:len(handRu+' '+methodRu),text:methodRu}],
+ target_segments:[{index:0,start:0,end:b-1,text:h},{index:1,start:b,end:len(h+' '+m),text:m}],
  units:[{source_indices:[0],target_indices:[0],source_start:0,source_end:a,target_start:0,target_end:b-1,alignment_type:'1:1',status:'matched'},
- {source_indices:[1],target_indices:[1],source_start:a,source_end:len(hand+method),target_start:b,target_end:len(handRu+' '+methodRu),alignment_type:'1:1',status:'matched'}]};
+ {source_indices:[1],target_indices:[1],source_start:a,source_end:len(hand+method),target_start:b,target_end:len(h+' '+m),alignment_type:'1:1',status:'matched'}]};
 }
 function makeResult(b, reason=null) {
  const o=sub(b.text,b.source_start,b.source_end);
@@ -35,15 +38,17 @@ function makeResult(b, reason=null) {
  }
  const sourceText=sub(b.text,sourceStart,sourceEnd);
  const targetText=sub(b.translation,targetStart,targetEnd);
- const selected=b.source_kind==='phrase'?'решить проблему':sourceText.includes('問題')?'способ':'руку';
+ const selected=b.target_lang==='en'
+   ? (b.source_kind==='phrase'?'solve the problem':sourceText.includes('問題')?'way':'hand')
+   : (b.source_kind==='phrase'?'решить проблему':sourceText.includes('問題')?'способ':'руку');
  const i=targetText.indexOf(selected);
  const spanStart=targetStart+len(targetText.slice(0,i));
  const status=reason ? (reason==='small_span_margin'?'ambiguous':'unresolved'):'suggested';
  return {offset_encoding:'unicode_codepoint',source_kind:b.source_kind,mode:'alignment',status,reason:reason||'span_threshold_and_margin_met',
- context:{source_lang:'ja',source_text:sourceText,source_start:sourceStart,source_end:sourceEnd,occurrence:{start:b.source_start,end:b.source_end,token:{s:o,t:'w'}},target_status:'available',
- target:{lang:'ru',text:targetText,start:targetStart,end:targetEnd,scope:'single_sentence',provenance:b.alignment?'aligned':'provided_sentence'}},
+ context:{source_lang:b.lang,source_text:sourceText,source_start:sourceStart,source_end:sourceEnd,occurrence:{start:b.source_start,end:b.source_end,token:{s:o,t:'w'}},target_status:'available',
+ target:{lang:b.target_lang,text:targetText,start:targetStart,end:targetEnd,scope:'single_sentence',provenance:b.alignment?'aligned':'provided_sentence'}},
  lexical:{assessments:b.source_kind==='phrase'?[]:[{candidate:{gloss:sourceText.includes('問題')?'means; way':'hand; arm',gloss_lang:'en',reading_match:'match'}}]},
- word_alignment:{status,reason:reason||'span_threshold_and_margin_met',suggested_span:reason?null:{text:selected,start:spanStart,end:spanStart+len(selected),word_count:b.source_kind==='phrase'?2:1},suggested_candidate_index:reason||b.source_kind==='phrase'?null:0,candidate_reason:null,margin:.1}};
+ word_alignment:{status,reason:reason||'span_threshold_and_margin_met',suggested_span:reason?null:{text:selected,start:spanStart,end:spanStart+len(selected),word_count:selected.split(' ').length},suggested_candidate_index:reason||b.source_kind==='phrase'?null:0,candidate_reason:null,margin:.1}};
 }
 (async()=>{
  const { createServer } = await import('vite');
@@ -60,6 +65,7 @@ function makeResult(b, reason=null) {
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  const calls={context:[],translate:[],lookup:[],vocab:[]};
  let nextReason=null, delayResolve=null, waitNext=false;
+ let waitTranslation=false, releaseTranslation=null, badTarget=false;
  await page.addInitScript(()=>localStorage.setItem('token','mock'));
  await page.route('**/api/**',async route=>{
   const req=route.request(), url=new URL(req.url()), path=url.pathname;
@@ -67,17 +73,26 @@ function makeResult(b, reason=null) {
   if(path==='/api/auth/me')return send({id:1,email:'test@example.com'});
   if(path==='/api/books/1')return send(book);
   if(path==='/api/books/1/paragraphs')return send(paras);
+  if(path==='/api/books/2')return send({...book,id:2,lang:'ko',title:'Корейская книга',paragraphs_count:1});
+  if(path==='/api/books/2/paragraphs')return send([korean]);
   if(path==='/api/vocab/lemmas')return send([]);
   if(path==='/api/lookup') {calls.lookup.push(req.postDataJSON());return send(card)}
   if(path==='/api/vocab'&&req.method()==='POST'){calls.vocab.push(req.postDataJSON());return send({id:1,...req.postDataJSON()})}
   if(path==='/api/translate'){
     const b=req.postDataJSON();calls.translate.push(b);
-    if(b.text===rain)return send({...baseOut,translation:rainRu,
+    assert.ok(['ru','en'].includes(b.target_lang));
+    const en=b.target_lang==='en', h=en?handEn:handRu, m=en?methodEn:methodRu;
+    const out={...baseOut,source_lang:b.lang,target_lang:badTarget?(en?'ru':'en'):b.target_lang};
+    badTarget=false;
+    if(waitTranslation){waitTranslation=false;await new Promise(r=>releaseTranslation=r)}
+    if(b.text===korean.text)return send({...out,translation:h,alignment:null});
+    if(b.text==='問題を解決する')return send({...out,translation:en?'Solve the problem.':'Решить проблему.',alignment:null});
+    if(b.text===rain)return send({...out,translation:en?'It was raining.':rainRu,
       words:[{surface:'降っていた',lemma:'降る',reading:'ふっていた',romanization:'futteita',pos:'глагол',parts:[],level:'N5'}],
       grammar_patterns:[{id:'aspect_past',pattern:'ていた',surface:'ていた',start:4,end:7,meaning:'Продолжавшееся действие или состояние в прошлом',status:'candidate'}]});
-    if(b.text===hand+method)return send({...baseOut,translation:handRu+' '+methodRu,alignment:segments()});
-    const t=b.text.includes('問題')?methodRu:b.text.includes('合わせた')?'Он сложил руки.':b.text.startsWith('🐈')?'🐈 '+handRu:handRu;
-    return send({...baseOut,translation:t,alignment:null});
+    if(b.text===hand+method)return send({...out,translation:h+' '+m,alignment:segments(b.target_lang)});
+    const t=b.text.includes('問題')?m:b.text.includes('合わせた')?(en?'He clasped his hands.':'Он сложил руки.'):b.text.startsWith('🐈')?'🐈 '+h:h;
+    return send({...out,translation:t,alignment:null});
   }
   if(path==='/api/lookup/context'){
     const b=req.postDataJSON();calls.context.push(b);
@@ -91,11 +106,13 @@ function makeResult(b, reason=null) {
   const first=page.locator('[data-pi="0"][data-ti="0"]'), second=page.locator('[data-pi="0"][data-ti="7"]');
   const btn=()=>page.getByRole('button',{name:'Сопоставить',exact:true});
   const target=page.locator('.ru .context-target');
+  const language=page.getByLabel('Язык перевода');
+  assert.equal(await language.inputValue(),'ru');
   const waitMark=async(text)=>{await target.waitFor();assert.equal(await target.textContent(),text)};
   const selectWord=async(el)=>{await el.click();await btn().waitFor();await page.getByRole('button',{name:'Сохранить в словарь'}).waitFor()};
   await selectWord(first);assert.equal(calls.context.length,0);assert.equal(calls.translate.length,0);
   await btn().click();await waitMark('руку');
-  assert.equal(calls.translate[0].explain,false);assert.equal(calls.context[0].source_start,0);assert.equal(calls.context[0].source_end,1);
+  assert.equal(calls.translate[0].explain,false);assert.equal(calls.translate[0].target_lang,'ru');assert.equal(calls.context[0].target_lang,'ru');assert.equal(calls.context[0].source_start,0);assert.equal(calls.context[0].source_end,1);
   assert.equal(await page.locator('.context-gloss').innerText(),'Предложенное словарное значение · EN\nhand; arm');
   await page.getByRole('button',{name:'Сохранить в словарь'}).click();await page.getByRole('button',{name:'В словаре'}).waitFor();
   assert.equal(calls.vocab[0].translation,'рука');
@@ -170,7 +187,108 @@ function makeResult(b, reason=null) {
   assert.equal(await page.getByText('Подробные пояснения недоступны',{exact:false}).count(),0);
   assert.ok(calls.translate.every(b=>b.explain===false));
   console.log('PASS local grammar toggle, patterns, no extra requests or Claude');
+  // Switching the language clears both old results without automatic inference.
+  await first.click();await btn().click();await waitMark('руку');
+  const beforeSwitch={t:calls.translate.length,c:calls.context.length,l:calls.lookup.length};
+  await language.selectOption('en');
+  assert.equal(await page.locator('p.ru').count(),0);
+  assert.equal(await page.locator('.context-match').count(),0);
+  assert.equal(await page.locator('article .context-source').count(),0);
+  assert.equal(calls.translate.length,beforeSwitch.t);assert.equal(calls.context.length,beforeSwitch.c);
+  assert.equal(calls.lookup.length,beforeSwitch.l);
+  await btn().click();await waitMark('hand');
+  assert.equal(await page.locator('p.ru').getAttribute('lang'),'en');
+  assert.equal(await page.locator('.context-match-value').getAttribute('lang'),'en');
+  assert.equal(calls.translate.at(-1).target_lang,'en');assert.equal(calls.context.at(-1).target_lang,'en');
+  assert.equal(calls.translate.length,beforeSwitch.t+1);assert.equal(calls.context.length,beforeSwitch.c+1);
+  assert.equal(await page.locator('.context-match-value').innerText(),'hand');
+  assert.equal(await page.getByText('рука',{exact:true}).first().innerText(),'рука');
+  console.log('PASS language switch, English contextual result, Russian dictionary unchanged');
+
+  await page.locator('.para').first().hover();
+  await page.locator('.para').first().getByRole('button',{name:'Перевести абзац'}).click();
+  await page.getByText(handEn+' '+methodEn,{exact:true}).waitFor();
+  const enParagraphCount=calls.translate.length;
+  await second.click();await btn().click();await waitMark('way');
+  assert.equal(calls.translate.length,enParagraphCount);
+  assert.equal(calls.context.at(-1).alignment.target_lang,'en');
+  assert.equal(calls.context.at(-1).source_start,len(hand)+7);
+  await page.locator('[data-paragraph="0"]').evaluate(el=>{
+    const a=el.querySelector('[data-ti="4"]').firstChild,b=el.querySelector('[data-ti="6"]').firstChild;
+    const r=document.createRange();r.setStart(a,0);r.setEnd(b,b.textContent.length);
+    const sel=getSelection();sel.removeAllRanges();sel.addRange(r);
+  });
+  await page.locator('.selbar').getByRole('button',{name:'Сопоставить'}).click();
+  await waitMark('solve the problem');
+  assert.equal(calls.context.at(-1).target_lang,'en');
+  assert.equal(calls.context.at(-1).source_kind,'phrase');
+  assert.equal(calls.translate.length,enParagraphCount);
+  console.log('PASS English paragraph alignment and phrase offsets');
+
+  // Change language while a contextual request waits for its translation.
+  await language.selectOption('ru');
+  await first.click();await btn().waitFor();
+  waitTranslation=true;releaseTranslation=null;
+  const beforeDelayed=calls.context.length;
+  await btn().click();
+  await page.waitForFunction(()=>document.querySelector('.context-match')?.innerText.includes('Перевожу предложение'));
+  for(let i=0;i<100&&!releaseTranslation;i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseTranslation);await language.selectOption('en');
+  // A new explicit ordinary translation may complete before the old request.
+  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await page.getByText(handEn,{exact:true}).waitFor();releaseTranslation();
+  await btn().waitFor();await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Сопоставляю')));
+  assert.equal(calls.context.length,beforeDelayed);
+  assert.equal(await page.locator('p.ru').innerText(),handEn);
+  assert.equal(await page.locator('.context-match').count(),0);
+  console.log('PASS delayed translation cannot launch stale context or overwrite new language');
+
+  // An old alignment response cannot update the new language either; use
+  // an uncached occurrence so the server really receives the request.
+  await page.locator('[data-pi="1"][data-ti="1"]').click();await btn().waitFor();
+  waitNext=true;delayResolve=null;
+  await btn().click();
+  await page.waitForFunction(()=>document.querySelector('.context-match')?.innerText.includes('Ищу соответствие'));
+  for(let i=0;i<100&&!delayResolve;i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(delayResolve);await language.selectOption('ru');delayResolve();
+  await btn().waitFor();await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Сопоставляю')));
+  assert.equal(await page.locator('.context-match').count(),0);assert.equal(await target.count(),0);
+  badTarget=true;
+  const beforeBad=calls.context.length;
+  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await page.getByText('Сервер вернул перевод без нужной языковой пары.',{exact:false}).waitFor();
+  assert.equal(await page.locator('p.ru').count(),0);assert.equal(calls.context.length,beforeBad);
+  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await page.getByText('🐈 '+handRu,{exact:true}).waitFor();
+  assert.equal(await page.locator('p.ru').getAttribute('lang'),'ru');
+  console.log('PASS stale context rejected, wrong language response rejected, Russian restored');
+  await language.selectOption('en');
+  await page.locator('[data-paragraph="0"]').evaluate(el=>{
+    const a=el.querySelector('[data-ti="4"]').firstChild,b=el.querySelector('[data-ti="6"]').firstChild;
+    const r=document.createRange();r.setStart(a,0);r.setEnd(b,b.textContent.length);
+    const sel=getSelection();sel.removeAllRanges();sel.addRange(r);
+  });
+  const beforeSelection=calls.context.length;
+  await page.locator('.selbar').getByRole('button',{name:'Перевести',exact:true}).click();
+  await page.getByText('Solve the problem.',{exact:true}).waitFor();
+  assert.equal(calls.translate.at(-1).target_lang,'en');
+  assert.equal(calls.translate.at(-1).text,'問題を解決する');assert.equal(calls.context.length,beforeSelection);
+  assert.equal(await page.locator('p.ru').getAttribute('lang'),'en');
+  console.log('PASS ordinary English translation of a DOM selection');
+
+  await page.goto(new URL('/books/2',url).href);
+  await page.getByRole('heading',{name:'Корейская книга'}).waitFor();
+  assert.equal(await language.inputValue(),'ru');
+  await language.selectOption('en');
+  await page.locator('[data-pi="0"][data-ti="0"]').click();
+  await btn().waitFor();await btn().click();await waitMark('hand');
+  assert.equal(calls.translate.at(-1).lang,'ko');assert.equal(calls.translate.at(-1).target_lang,'en');
+  assert.equal(calls.context.at(-1).lang,'ko');assert.equal(calls.context.at(-1).target_lang,'en');
+  assert.equal(calls.context.at(-1).alignment,null);
+  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(100);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('PASS Korean-to-English context without sentence alignment and mobile layout');
   assert.deepEqual(errors,[]);
-  console.log('ALL 8 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 14 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
