@@ -73,6 +73,7 @@ class NllbTranslator:
             return assemble(text, lang, target_lang, self.name, settings.nllb_model, pairs)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
+        validate_pair(lang, "ru")
         with self._lock:
             self._load()
             return self._run(word, lang, 4)

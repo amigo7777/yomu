@@ -18,6 +18,8 @@ const len = s => Array.from(s).length;
 const sub = (s,a,b) => Array.from(s).slice(a,b).join('');
 const baseOut = {source:'madlad',level:'N5',notes:[],tip:'',explained:false,words:[]};
 const korean = para(0,[w('손을'),x(' '),w('들었다'),x('.')]);
+const english = para(0,[{...w('Dr.'),r:'',ro:''},x(' '),{...w('Smith'),r:'',ro:''},x(' '),{...w('arrived','arrive'),r:'',ro:''},x('. '),{...w('He'),r:'',ro:''},x(' '),{...w('left','leave'),r:'',ro:''},x('.')]);
+english.sentences = [{index:0,start:0,end:18,text:'Dr. Smith arrived.'},{index:1,start:19,end:27,text:'He left.'}];
 const book = {id:1,title:'Проверка контекстного Reader',lang:'ja',visibility:'private',status:'ready',error:null,paragraphs_count:4,is_owner:false,created_at:'2026-12-17'};
 const card = {kind:'word',source:'dict',trust:'dictionary',title:'手',lemma:'手',reading:'て',romanization:'te',pos:'существительное',translation:'рука',level:'N5',grammar:null,name:null,entries:[{headword:'手',reading:'て',en:['hand; arm'],ru:['рука'],level:'N5'}],parts:[],kanji:[],notice:null};
 function segments(targetLang) {
@@ -75,16 +77,23 @@ function makeResult(b, reason=null) {
   if(path==='/api/books/1/paragraphs')return send(paras);
   if(path==='/api/books/2')return send({...book,id:2,lang:'ko',title:'Корейская книга',paragraphs_count:1});
   if(path==='/api/books/2/paragraphs')return send([korean]);
+  if(path==='/api/books/3')return send({...book,id:3,lang:'en',title:'Английская книга',paragraphs_count:1});
+  if(path==='/api/books/3/paragraphs')return send([english]);
   if(path==='/api/vocab/lemmas')return send([]);
-  if(path==='/api/lookup') {calls.lookup.push(req.postDataJSON());return send(card)}
+  if(path==='/api/lookup') {
+    const b=req.postDataJSON();calls.lookup.push(b);
+    if(b.lang==='en')return send({...card,source:'mt:madlad',trust:'auto',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'имя собственное',translation:'Смит',level:null,entries:[],notice:'Автоперевод одиночного слова может быть неточным.'});
+    return send(card)
+  }
   if(path==='/api/vocab'&&req.method()==='POST'){calls.vocab.push(req.postDataJSON());return send({id:1,...req.postDataJSON()})}
   if(path==='/api/translate'){
     const b=req.postDataJSON();calls.translate.push(b);
-    assert.ok(['ru','en'].includes(b.target_lang));
+    assert.ok((b.lang==='en'?['ru','ja']:['ru','en']).includes(b.target_lang));
     const en=b.target_lang==='en', h=en?handEn:handRu, m=en?methodEn:methodRu;
     const out={...baseOut,source_lang:b.lang,target_lang:badTarget?(en?'ru':'en'):b.target_lang};
     badTarget=false;
     if(waitTranslation){waitTranslation=false;await new Promise(r=>releaseTranslation=r)}
+    if(b.lang==='en')return send({...out,translation:b.target_lang==='ja'?'スミス博士が到着した。':'Доктор Смит прибыл.',level:null,alignment:null});
     if(b.text===korean.text)return send({...out,translation:h,alignment:null});
     if(b.text==='問題を解決する')return send({...out,translation:en?'Solve the problem.':'Решить проблему.',alignment:null});
     if(b.text===rain)return send({...out,translation:en?'It was raining.':rainRu,
@@ -370,7 +379,35 @@ function makeResult(b, reason=null) {
   await page.setViewportSize({width:390,height:844});await page.waitForTimeout(100);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   console.log('PASS Korean-to-English context without sentence alignment and mobile layout');
+  await page.setViewportSize({width:1280,height:850});
+  await page.goto(new URL('/books/3',url).href);
+  await page.getByRole('heading',{name:'Английская книга'}).waitFor();
+  assert.deepEqual(await language.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['ru','ja']);
+  await page.locator('[data-pi="0"][data-ti="2"]').click();
+  await btn().waitFor();
+  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await page.getByText('Доктор Смит прибыл.',{exact:true}).waitFor();
+  await assertCard('Предложение','Dr. Smith arrived.');
+  assert.equal(calls.lookup.at(-1).context,'Dr. Smith arrived.');
+  assert.equal(calls.translate.at(-1).lang,'en');
+  await page.getByText('Смит',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Сохранить в словарь'}).click();
+  await page.getByRole('button',{name:'В словаре'}).waitFor();
+  assert.equal(calls.vocab.at(-1).lang,'en');
+  assert.equal(calls.vocab.at(-1).word,'Smith');
+  assert.equal(calls.vocab.at(-1).reading,null);
+  const beforeJapaneseContext=calls.context.length;
+  await language.selectOption('ja');
+  await page.getByText('スミス博士が到着した。',{exact:true}).waitFor();
+  await assertCard('Предложение','Dr. Smith arrived.');
+  assert.equal(calls.translate.at(-1).target_lang,'ja');
+  assert.equal(await btn().count(),0);
+  assert.equal(calls.context.length,beforeJapaneseContext);
+  await language.selectOption('ru');
+  await page.getByText('Доктор Смит прибыл.',{exact:true}).waitFor();
+  await btn().waitFor();
+  console.log('PASS English source, exact abbreviation sentence and RU/JA switching');
   assert.deepEqual(errors,[]);
-  console.log('ALL 17 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 18 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

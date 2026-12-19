@@ -84,7 +84,12 @@ function sentenceTokenBounds(tokens: Token[], ti: number, lang: Lang): [number, 
   return [a, b];
 }
 
-export function sentenceAt(tokens: Token[], ti: number, lang: Lang): string {
+export function sentenceAt(p: Para, ti: number, lang: Lang): string {
+  if (lang === "en") {
+    const selection = wordSelection(p, p.idx, ti);
+    return selection ? sentenceRequest(p, selection, lang, "ru")?.text ?? "" : "";
+  }
+  const tokens = p.tokens;
   const [a, b] = sentenceTokenBounds(tokens, ti, lang);
   return tokens.slice(a, b + 1).map((t) => t.s).join("").trim();
 }
@@ -101,6 +106,20 @@ export function rangeRequest(p: Para, range: ParagraphRange, label: string, targ
 
 export function sentenceRequest(p: Para, selection: SourceSelection, lang: Lang, targetLang: TargetLang): TextRequest | null {
   if (!hasExactTokens(p) || !validRange(p.text, selection)) return null;
+  if (lang === "en") {
+    // Use the server segmenter, not punctuation heuristics (Dr., U.S., etc.).
+    if (!p.sentences?.length) return null;
+    let previous = 0;
+    for (const [i, s] of p.sentences.entries()) {
+      if (s.index !== i || !validRange(p.text, s) || s.start < previous ||
+          cpSlice(p.text, previous, s.start).trim() || cpSlice(p.text, s.start, s.end) !== s.text ||
+          s.text !== s.text.trim()) return null;
+      previous = s.end;
+    }
+    if (cpSlice(p.text, previous).trim()) return null;
+    const s = p.sentences.find(s => contains(s, selection));
+    return s ? rangeRequest(p, { pi: selection.pi, start: s.start, end: s.end }, "Предложение", targetLang) : null;
+  }
   const ranges = tokenRanges(p.tokens);
   const ti = ranges.findIndex((r) => r.start <= selection.start && selection.start < r.end);
   if (ti < 0) return null;
@@ -130,7 +149,7 @@ function usableAlignment(tr: TranslateOut, lang: Lang, targetLang: TargetLang) {
 
 export function makeContextInput(req: TextRequest, p: Para, sel: SourceSelection, lang: Lang, tr: TranslateOut): ContextLookupIn | null {
   const r = relativeSelection(req, p, sel);
-  if (!r || !translationMatchesLanguage(tr, lang, req.targetLang) || cpLength(req.text) > 1000 || r.end-r.start > 200 ||
+  if (req.targetLang === "ja" || !r || !translationMatchesLanguage(tr, lang, req.targetLang) || cpLength(req.text) > 1000 || r.end-r.start > 200 ||
       !tr.translation.trim() || cpLength(tr.translation) > 4000) return null;
   return {
     lang, text: req.text, source_start: r.start, source_end: r.end,

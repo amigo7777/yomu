@@ -123,6 +123,7 @@ export default function Library() {
             <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
               <option value="ja">Японский</option>
               <option value="ko">Корейский</option>
+              <option value="en">Английский</option>
             </select>
           </label>
           <label>

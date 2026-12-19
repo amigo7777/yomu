@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..models import DictEntry
 from ..nlp.jamo import norm_jamo
+from ..nlp.levels import normalize
 from . import translit
 from .models import Enrichment, GrammarItem, KanjiEntry, NameEntry
 
@@ -31,6 +32,8 @@ MT = Callable[[str, str | None], tuple[str, str]]
 def _is_function_pos(lang: str, pos: str) -> bool:
     if lang == "ja":
         return pos in JA_FUNC
+    if lang != "ko":
+        return False
     return pos[:1] in ("J", "E") or pos.startswith("XS") or pos in ("VCP", "VCN")
 
 
@@ -77,7 +80,7 @@ def _grammar_for_form(
 
 def _parts(db: Session, lang: str, tok: dict) -> list[dict]:
     morphs = tok.get("m") or []
-    if len(morphs) < 2:
+    if not morphs or (len(morphs) == 1 and (lang != "en" or morphs[0].get("d") == tok.get("pl"))):
         return []
     out = []
     for m in morphs:
@@ -181,7 +184,7 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
     card["parts"] = _parts(db, lang, tok)
 
     # 2. Имена собственные
-    if tok.get("n"):
+    if tok.get("n") and lang in ("ja", "ko"):
         if lang == "ja":
             return _name_card(db, card, tok, s)
         card.update(
@@ -203,9 +206,13 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
         for e in rows
     ]
     card["level"] = next((e.level for e in rows if e.level), None)
+    if lang == "en":
+        card["level"] = normalize(lang, card["level"])
+        for entry in card["entries"]:
+            entry["level"] = normalize(lang, entry["level"])
     ru = [g for e in card["entries"] for g in e["ru"]]
     if ru:
-        card.update(translation="; ".join(ru[:3]), source="jmdict", trust="dictionary")
+        card.update(translation="; ".join(ru[:3]), source="dictionary" if lang == "en" else "jmdict", trust="dictionary")
         return card
 
     gen = _enriched(db, "word", lang, heads)
@@ -229,7 +236,7 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
 
     # 4. Машинный перевод, последний запасной вариант
     try:
-        text, engine = mt(lemma, context)
+        text, engine = mt(s if lang == "en" and len(tok.get("m") or []) > 1 else lemma, context)
         card.update(translation=text, source=f"mt:{engine}", trust="auto")
         card["notice"] = "Автоперевод одиночного слова может быть неточным."
         if card["entries"]:

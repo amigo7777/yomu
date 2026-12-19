@@ -194,7 +194,8 @@ class ContextLookupApiTests(unittest.TestCase):
             {"source_kind": "phrase"},  # lexical phrase is not a dictionary lookup
             {"mode": "alignment", "source_kind": "phrase", "source_end": 6},
             {"target_lang": "ja"},
-            {"lang": "en"},
+            {"lang": "ru"},
+            {"lang": "en", "target_lang": "en"},
             {"offset_encoding": "utf16"},
             {"mode": "unknown"},
             {"translation": " "},
@@ -206,6 +207,14 @@ class ContextLookupApiTests(unittest.TestCase):
                 result = self.post(**overrides)
                 self.assertEqual(result.status_code, 422, result.text)
         self.generator.assert_not_called()
+
+    def test_english_exact_occurrence_in_sentence(self):
+        response = self.post(lang="en", text="Dr. Smith arrived. He raised his hand.",
+                             source_start=33, source_end=37, translation=None)
+        self.assertEqual(response.status_code, 200, response.text)
+        context = response.json()["context"]
+        self.assertEqual(context["source_text"], "He raised his hand.")
+        self.assertEqual(context["occurrence"]["token"]["l"], "hand")
 
     def test_second_occurrence_repeated_in_same_sentence(self):
         with self.encoder(self.hand_encoder()):

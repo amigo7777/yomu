@@ -14,7 +14,7 @@ from .common import SentenceSegment, segment_japanese_sentences, segment_korean_
 from .english import segment_english_sentences
 from .russian import segment_russian_sentences
 
-SourceLanguage = Literal["ja", "ko"]
+SourceLanguage = Literal["ja", "ko", "en"]
 SentenceSegmenter = Callable[[str], list[SentenceSegment]]
 TokenAnalyzer = Callable[[str], list[dict]]
 GrammarRecognizer = Callable[[list[dict]], list[dict]]
@@ -48,6 +48,11 @@ def _analyze_ko(text: str) -> list[dict]:
     return analyze(text)
 
 
+def _analyze_en(text: str) -> list[dict]:
+    from .en import analyze
+    return analyze(text)
+
+
 def _grammar_ja(tokens: list[dict]) -> list[dict]:
     from .grammar_patterns import recognize
     return recognize(tokens)
@@ -67,7 +72,11 @@ LANGUAGE_MODULES: Mapping[str, LanguageModule] = MappingProxyType({
         txt_encodings=("utf-8-sig", "cp949"),
     )),
     "ru": LanguageModule("ru", segment_russian_sentences),
-    "en": LanguageModule("en", segment_english_sentences),
+    "en": LanguageModule("en", segment_english_sentences, SourceFeatures(
+        analyze=_analyze_en,
+        cache_suffix=":en-nlp-v1",
+        txt_encodings=("utf-8-sig", "cp1252"),
+    )),
 })
 
 SUPPORTED = tuple(code for code, module in LANGUAGE_MODULES.items() if module.source is not None)

@@ -9,6 +9,8 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import User
 from ..providers import get_translator
+from ..providers.languages import SourceLanguage, supports_local
+from ..config import settings
 from .translate import cached
 
 log = logging.getLogger(__name__)
@@ -16,7 +18,7 @@ router = APIRouter(tags=["dictionary"])
 
 
 class LookupIn(BaseModel):
-    lang: str = Field(pattern="^(ja|ko)$")
+    lang: SourceLanguage
     token: dict  # токен из текста книги: s, l, r, ro, p, pl, n, m
     context: str | None = Field(default=None, max_length=500)
 
@@ -30,6 +32,10 @@ def lookup(body: LookupIn, db: Session = Depends(get_db), user: User = Depends(g
         raise HTTPException(422, "Некорректный токен")
 
     def mt(word: str, context: str | None) -> tuple[str, str]:
+        if body.lang == "en" and not supports_local(
+            settings.translation_provider, settings.translation_fallback.strip().lower(),
+        ):
+            raise ValueError("English source requires local MADLAD/NLLB providers")
         translator = get_translator()
         # перевод слова кэшируется по самому слову; Claude учитывает контекст, поэтому ключ включает его
         key = f"w:{body.lang}:{translator.name}:{word}" + (f":{context}" if translator.name == "claude" and context else "")

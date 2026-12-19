@@ -1,5 +1,7 @@
-export type Lang = "ja" | "ko";
-export type TargetLang = "ru" | "en";
+export type Lang = "ja" | "ko" | "en";
+export type TargetLang = "ru" | "en" | "ja";
+export const TARGET_LANGS: Record<Lang, readonly TargetLang[]> = { ja: ["ru", "en"], ko: ["ru", "en"], en: ["ru", "ja"] };
+export const TARGET_LANG_NAME: Record<TargetLang, string> = { ru: "Русский", en: "Английский", ja: "Японский" };
 export type Morph = { f: string; p: string; d: string; l?: string };
 export type Token = {
   s: string;
@@ -12,7 +14,7 @@ export type Token = {
   n?: string;
   m?: Morph[];
 };
-export type Para = { idx: number; text: string; tokens: Token[] };
+export type Para = { idx: number; text: string; tokens: Token[]; sentences?: SentenceSegment[] };
 export type Book = {
   id: number;
   title: string;
@@ -73,7 +75,7 @@ export type ContextLookupIn = {
   source_kind: "word" | "phrase";
   offset_encoding: "unicode_codepoint";
   translation: string;
-  target_lang: TargetLang;
+  target_lang: Exclude<TargetLang, "ja">;
   alignment: SentenceAlignment | null;
   mode: "alignment";
 };
@@ -244,4 +246,4 @@ export const api = {
   removeVocab: (id: number) => request<void>(`/vocab/${id}`, { method: "DELETE" }),
 };
 
-export const LANG_NAME: Record<Lang, string> = { ja: "Японский", ko: "Корейский" };
+export const LANG_NAME: Record<Lang, string> = { ja: "Японский", ko: "Корейский", en: "Английский" };

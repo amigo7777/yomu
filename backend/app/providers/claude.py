@@ -34,8 +34,8 @@ class ClaudeProvider:
         return "".join(b.text for b in r.content if b.type == "text").strip()
 
     def translate(self, text: str, lang: str, *, target_lang: str = "ru") -> str:
-        if target_lang != "ru":
-            raise ValueError("Claude provider supports only Russian translation")
+        if target_lang != "ru" or lang not in _LANG:
+            raise ValueError("Claude provider supports only Japanese/Korean to Russian translation")
         system = (
             f"Ты переводчик с языка «{_LANG[lang]}» на русский для читателей художественных книг. "
             "Переводи точно и естественно, сохраняя тон. Верни только перевод, без комментариев."
@@ -43,6 +43,8 @@ class ClaudeProvider:
         return self._ask(system, text)
 
     def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
+        if lang not in _LANG:
+            raise ValueError("Unsupported Claude source language")
         system = (
             f"Ты словарь «{_LANG[lang]} → русский» для начинающих. Дай 1–3 коротких русских значения слова "
             "через запятую, с учётом контекста. Только значения, без пояснений."
@@ -51,6 +53,8 @@ class ClaudeProvider:
         return self._ask(system, user, 200)
 
     def explain(self, text: str, lang: str, words: list[dict]) -> dict:
+        if lang not in _LANG:
+            raise ValueError("Unsupported Claude source language")
         system = (
             f"Ты преподаватель языка «{_LANG[lang]}» для русскоязычных новичков. "
             "Объясняй просто и по-русски. Отвечай ТОЛЬКО JSON без markdown и текста вокруг, схема:\n"

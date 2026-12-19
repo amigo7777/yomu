@@ -14,7 +14,7 @@ from ..nlp import grammar, levels
 from ..nlp.alignment.service import alignment_requested, try_alignment
 from ..providers import get_explainer, get_translator
 from ..providers.cache_key import translation_cache_key
-from ..providers.languages import supports_english
+from ..providers.languages import requires_local, supports_local
 from ..schemas import TranslateIn
 
 log = logging.getLogger(__name__)
@@ -48,12 +48,12 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
     text = body.text.strip()
     target_lang = body.target_lang
     source_module = nlp.get_source_module(body.lang)
-    if target_lang == "en" and not supports_english(
+    if requires_local(body.lang, target_lang) and not supports_local(
         settings.translation_provider, settings.translation_fallback.strip().lower(),
     ):
-        raise HTTPException(503, "English translation requires local MADLAD/NLLB providers")
-    # Legacy explanations produce Russian translations; never call them for English.
-    explainer = get_explainer() if body.explain and target_lang == "ru" else None
+        raise HTTPException(503, "This translation pair requires local MADLAD/NLLB providers")
+    # Legacy explanations support only the original JA/KO → RU directions.
+    explainer = get_explainer() if body.explain and not requires_local(body.lang, target_lang) else None
 
     align = alignment_requested(body.lang, text, target_lang)
 
@@ -61,6 +61,9 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         tokens = nlp.analyze(body.lang, text)
         words = grammar.describe(tokens)
         lv = word_levels(db, body.lang, [w["lemma"] for w in words])
+        if body.lang == "en":
+            lv = {lemma: normalized for lemma, level in lv.items()
+                  if (normalized := levels.normalize("en", level)) is not None}
         for w in words:
             w["level"] = lv.get(w["lemma"])
         result = {"words": words, "level": levels.hardest(body.lang, list(lv.values())), "notes": [], "tip": "", "explained": False}
@@ -82,7 +85,7 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
                 log.exception("Объяснение не получено, показываем разбор по правилам")
         if not translated:
             translator = get_translator()
-            if target_lang == "en":
+            if requires_local(body.lang, target_lang):
                 detailed = translator.translate_detailed(text, body.lang, target_lang=target_lang)
                 if (detailed.source_lang != body.lang or detailed.target_lang != target_lang
                         or detailed.source_text != text):

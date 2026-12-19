@@ -44,7 +44,7 @@ class FakeTokenizer:
     """Capture real provider preprocessing and target IDs, not language quality."""
 
     src_lang = None
-    ids = {"rus_Cyrl": 100, "eng_Latn": 200}
+    ids = {"rus_Cyrl": 100, "eng_Latn": 200, "jpn_Jpan": 300}
 
     def __init__(self):
         self.calls = []
@@ -136,6 +136,27 @@ class ProviderLanguageTests(unittest.TestCase):
         model.translate_word("고양이", "ko")
         self.assertTrue(model._tok.calls[-1][0].startswith("<2ru> "))
 
+    def test_english_source_model_codes_and_default_word_target(self):
+        for cls in (MadladTranslator, NllbTranslator):
+            model = self.model(cls)
+            for target, code, target_id in (("ru", "rus_Cyrl", 100), ("ja", "jpn_Jpan", 300)):
+                with self.subTest(provider=cls.name, target=target):
+                    model._tok.calls.clear()
+                    result = model.translate_detailed("Dr. Smith arrived. He left.", "en", target_lang=target)
+                    self.assertEqual((result.source_lang, result.target_lang), ("en", target))
+                    self.assertEqual([g.source_text for g in result.groups], ["Dr. Smith arrived.", "He left."])
+                    if cls is NllbTranslator:
+                        self.assertTrue(all(c[1] == "eng_Latn" for c in model._tok.calls))
+                        self.assertEqual(model._tok.target_codes[-1], code)
+                        self.assertEqual(model._model.generate.call_args.kwargs["forced_bos_token_id"], target_id)
+                    else:
+                        self.assertTrue(all(c[0].startswith(f"<2{target}> ") for c in model._tok.calls))
+            model.translate_word("book", "en")
+            if cls is NllbTranslator:
+                self.assertEqual(model._tok.target_codes[-1], "rus_Cyrl")
+            else:
+                self.assertTrue(model._tok.calls[-1][0].startswith("<2ru> "))
+
     def test_madlad_oom_retry_preserves_english(self):
         model = self.model(MadladTranslator)
         with patch.object(model, "_run", side_effect=[FakeOOM(), "A cat."]) as run:
@@ -155,7 +176,7 @@ class ProviderLanguageTests(unittest.TestCase):
         for cls in (MadladTranslator, NllbTranslator):
             model = cls()
             with patch.object(model, "_load") as load:
-                for source, target in (("en", "ja"), ("ja", "fr"), ("ru", "en"), ("ja", "ja")):
+                for source, target in (("en", "en"), ("ko", "ja"), ("ja", "fr"), ("ru", "en"), ("ja", "ja")):
                     with self.subTest(provider=cls.name, source=source, target=target):
                         with self.assertRaises(ValueError):
                             model.translate_detailed("text", source, target_lang=target)
@@ -290,7 +311,7 @@ class TranslationLanguageApiTests(unittest.TestCase):
         with TestClient(app) as client:
             bad = client.post("/api/translate", json={"lang": "ja", "text": "猫。", "target_lang": "fr"})
             self.assertEqual(bad.status_code, 422)
-            bad_source = client.post("/api/translate", json={"lang": "en", "text": "Cat.", "target_lang": "ru"})
+            bad_source = client.post("/api/translate", json={"lang": "ru", "text": "Cat.", "target_lang": "ru"})
             self.assertEqual(bad_source.status_code, 422)
             route.get_translator.assert_not_called()
             value = client.post("/api/translate", json={"lang": "ko", "text": "고양이.", "target_lang": "en"})
