@@ -545,10 +545,17 @@ function ReaderBook({ id }: { id: string }) {
 
   function changeTargetLanguage(next: TargetLang) {
     if (next === targetLang) return;
-    // Invalidate both stages synchronously. An already-running context request
-    // retains its busy slot until completion, but its result cannot update UI.
-    closeTranslation();
     setTargetLang(next);
+    // Keep the exact open text, label and origin. A new translation replaces
+    // the old one in the same card; changing language with no card is idle.
+    // runTranslate invalidates both request sequences via clearContext and
+    // loadTranslation. A pending contextual inference keeps its busy slot,
+    // but neither its old highlight nor its result may update this card.
+    if (req) {
+      runTranslate({ ...req, targetLang: next });
+    } else {
+      closeTranslation();
+    }
   }
 
   useEffect(() => {

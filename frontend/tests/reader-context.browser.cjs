@@ -108,6 +108,15 @@ function makeResult(b, reason=null) {
   const target=page.locator('.ru .context-target');
   const language=page.getByLabel('Язык перевода');
   assert.equal(await language.inputValue(),'ru');
+  const translationCard=page.locator('section.card').filter({has:page.getByRole('button',{name:'Закрыть перевод'})});
+  const assertCard=async(label,source)=>{
+    await translationCard.waitFor();
+    assert.equal(await translationCard.locator('.card-head b').innerText(),label);
+    assert.equal(await translationCard.locator('.orig').innerText(),source);
+  };
+  // No open translation: changing the preference is idle.
+  await language.selectOption('en');await language.selectOption('ru');
+  assert.equal(await translationCard.count(),0);assert.equal(calls.translate.length,0);assert.equal(calls.context.length,0);
   const waitMark=async(text)=>{await target.waitFor();assert.equal(await target.textContent(),text)};
   const selectWord=async(el)=>{await el.click();await btn().waitFor();await page.getByRole('button',{name:'Сохранить в словарь'}).waitFor()};
   await selectWord(first);assert.equal(calls.context.length,0);assert.equal(calls.translate.length,0);
@@ -187,15 +196,27 @@ function makeResult(b, reason=null) {
   assert.equal(await page.getByText('Подробные пояснения недоступны',{exact:false}).count(),0);
   assert.ok(calls.translate.every(b=>b.explain===false));
   console.log('PASS local grammar toggle, patterns, no extra requests or Claude');
-  // Switching the language clears both old results without automatic inference.
+  // Switching languages keeps the open sentence card and starts exactly one
+  // new translation, but does not automatically call contextual inference.
   await first.click();await btn().click();await waitMark('руку');
   const beforeSwitch={t:calls.translate.length,c:calls.context.length,l:calls.lookup.length};
+  const openCard=await translationCard.elementHandle();
+  waitTranslation=true;releaseTranslation=null;
   await language.selectOption('en');
+  await translationCard.getByText('Перевожу…',{exact:true}).waitFor();
+  await assertCard('Предложение',hand);
+  assert.ok(await openCard.evaluate(el=>el.isConnected));
   assert.equal(await page.locator('p.ru').count(),0);
   assert.equal(await page.locator('.context-match').count(),0);
   assert.equal(await page.locator('article .context-source').count(),0);
-  assert.equal(calls.translate.length,beforeSwitch.t);assert.equal(calls.context.length,beforeSwitch.c);
+  for(let i=0;i<100&&!releaseTranslation;i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseTranslation);releaseTranslation();
+  await page.getByText(handEn,{exact:true}).waitFor();
+  await assertCard('Предложение',hand);
+  assert.ok(await openCard.evaluate(el=>el.isConnected));
+  assert.equal(calls.translate.length,beforeSwitch.t+1);assert.equal(calls.context.length,beforeSwitch.c);
   assert.equal(calls.lookup.length,beforeSwitch.l);
+  assert.deepEqual(calls.translate.at(-1),{lang:'ja',text:hand,explain:false,target_lang:'en'});
   await btn().click();await waitMark('hand');
   assert.equal(await page.locator('p.ru').getAttribute('lang'),'en');
   assert.equal(await page.locator('.context-match-value').getAttribute('lang'),'en');
@@ -225,7 +246,25 @@ function makeResult(b, reason=null) {
   assert.equal(calls.translate.length,enParagraphCount);
   console.log('PASS English paragraph alignment and phrase offsets');
 
+  // Preserve the actual open paragraph, not the last selected word or phrase.
+  const beforeParagraphSwitch={t:calls.translate.length,c:calls.context.length};
+  await language.selectOption('ru');
+  await page.getByText(handRu+' '+methodRu,{exact:true}).waitFor();
+  await assertCard('Абзац',hand+method);
+  assert.equal(calls.translate.length,beforeParagraphSwitch.t+1);
+  assert.equal(calls.translate.at(-1).text,hand+method);
+  assert.equal(calls.translate.at(-1).target_lang,'ru');
+  assert.equal(calls.context.length,beforeParagraphSwitch.c);
+  assert.equal(await page.locator('.context-match').count(),0);
+  await language.selectOption('en');
+  await page.getByText(handEn+' '+methodEn,{exact:true}).waitFor();
+  await assertCard('Абзац',hand+method);
+  assert.equal(calls.translate.length,beforeParagraphSwitch.t+2);
+  assert.equal(calls.context.length,beforeParagraphSwitch.c);
+  console.log('PASS paragraph automatically retranslated in both directions');
+
   // Change language while a contextual request waits for its translation.
+  await page.getByRole('button',{name:'Закрыть перевод'}).click();
   await language.selectOption('ru');
   await first.click();await btn().waitFor();
   waitTranslation=true;releaseTranslation=null;
@@ -234,9 +273,10 @@ function makeResult(b, reason=null) {
   await page.waitForFunction(()=>document.querySelector('.context-match')?.innerText.includes('Перевожу предложение'));
   for(let i=0;i<100&&!releaseTranslation;i++)await new Promise(r=>setTimeout(r,10));
   assert.ok(releaseTranslation);await language.selectOption('en');
-  // A new explicit ordinary translation may complete before the old request.
-  await page.getByRole('button',{name:'Предложение',exact:true}).click();
-  await page.getByText(handEn,{exact:true}).waitFor();releaseTranslation();
+  // The automatic replacement may complete before the old request.
+  await page.getByText(handEn,{exact:true}).waitFor();
+  await assertCard('Предложение',hand);
+  releaseTranslation();
   await btn().waitFor();await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Сопоставляю')));
   assert.equal(calls.context.length,beforeDelayed);
   assert.equal(await page.locator('p.ru').innerText(),handEn);
@@ -250,15 +290,18 @@ function makeResult(b, reason=null) {
   await btn().click();
   await page.waitForFunction(()=>document.querySelector('.context-match')?.innerText.includes('Ищу соответствие'));
   for(let i=0;i<100&&!delayResolve;i++)await new Promise(r=>setTimeout(r,10));
-  assert.ok(delayResolve);await language.selectOption('ru');delayResolve();
+  assert.ok(delayResolve);await language.selectOption('ru');
+  await page.getByText('🐈 '+handRu,{exact:true}).waitFor();delayResolve();
+  await assertCard('Предложение','🐈'+hand);
   await btn().waitFor();await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).some(b=>b.textContent.includes('Сопоставляю')));
   assert.equal(await page.locator('.context-match').count(),0);assert.equal(await target.count(),0);
   badTarget=true;
   const beforeBad=calls.context.length;
-  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await language.selectOption('en');
   await page.getByText('Сервер вернул перевод без нужной языковой пары.',{exact:false}).waitFor();
+  await assertCard('Предложение','🐈'+hand);
   assert.equal(await page.locator('p.ru').count(),0);assert.equal(calls.context.length,beforeBad);
-  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await language.selectOption('ru');
   await page.getByText('🐈 '+handRu,{exact:true}).waitFor();
   assert.equal(await page.locator('p.ru').getAttribute('lang'),'ru');
   console.log('PASS stale context rejected, wrong language response rejected, Russian restored');
@@ -274,7 +317,46 @@ function makeResult(b, reason=null) {
   assert.equal(calls.translate.at(-1).target_lang,'en');
   assert.equal(calls.translate.at(-1).text,'問題を解決する');assert.equal(calls.context.length,beforeSelection);
   assert.equal(await page.locator('p.ru').getAttribute('lang'),'en');
-  console.log('PASS ordinary English translation of a DOM selection');
+  // Retranslate the stored selected text even when the DOM selection is gone.
+  await page.evaluate(()=>getSelection()?.removeAllRanges());
+  await language.selectOption('ru');
+  await page.getByText('Решить проблему.',{exact:true}).waitFor();
+  await assertCard('Выделенное','問題を解決する');
+  assert.equal(calls.translate.at(-1).text,'問題を解決する');
+  assert.equal(calls.context.length,beforeSelection);
+  console.log('PASS selected text automatically retranslated without DOM selection');
+
+  // A rapid round trip must keep only the latest language, when the request
+  // for the previous language is still pending.
+  waitTranslation=true;releaseTranslation=null;
+  await language.selectOption('en');
+  await translationCard.getByText('Перевожу…',{exact:true}).waitFor();
+  for(let i=0;i<100&&!releaseTranslation;i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseTranslation);
+  const pendingResponse=page.waitForResponse(r=>r.url().endsWith('/api/translate')&&r.request().postDataJSON().target_lang==='en');
+  await language.selectOption('ru');
+  await page.getByText('Решить проблему.',{exact:true}).waitFor();
+  releaseTranslation();await pendingResponse;await page.waitForTimeout(100);
+  await assertCard('Выделенное','問題を解決する');
+  assert.equal(await page.locator('p.ru').innerText(),'Решить проблему.');
+  assert.equal(await page.locator('p.ru').getAttribute('lang'),'ru');
+  assert.equal(calls.context.length,beforeSelection);
+  console.log('PASS rapid language changes ignore late translation');
+
+  // A pending replacement cannot reopen a manually closed card.
+  waitTranslation=true;releaseTranslation=null;
+  await language.selectOption('en');
+  await translationCard.getByText('Перевожу…',{exact:true}).waitFor();
+  for(let i=0;i<100&&!releaseTranslation;i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseTranslation);
+  const closedResponse=page.waitForResponse(r=>r.url().endsWith('/api/translate')&&r.request().postDataJSON().target_lang==='en');
+  await page.getByRole('button',{name:'Закрыть перевод'}).click();
+  releaseTranslation();await closedResponse;await page.waitForTimeout(100);
+  assert.equal(await translationCard.count(),0);
+  const afterClose=calls.translate.length;
+  await language.selectOption('ru');
+  assert.equal(await translationCard.count(),0);assert.equal(calls.translate.length,afterClose);
+  console.log('PASS closing a pending replacement keeps card closed');
 
   await page.goto(new URL('/books/2',url).href);
   await page.getByRole('heading',{name:'Корейская книга'}).waitFor();
@@ -289,6 +371,6 @@ function makeResult(b, reason=null) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   console.log('PASS Korean-to-English context without sentence alignment and mobile layout');
   assert.deepEqual(errors,[]);
-  console.log('ALL 14 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 17 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
