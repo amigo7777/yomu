@@ -60,6 +60,21 @@ def _find_grammar(db: Session, lang: str, keys: list[str | None], tag: str = "")
     return None
 
 
+def _grammar_for_form(
+    db: Session, lang: str, surface: str | None, lemma: str | None, pos: str,
+) -> GrammarItem | None:
+    # UniDic distinguishes the attributive copula (な, lemma だ, 助動詞)
+    # from sentence-final/prohibitive な (助詞). Do not fall back to the
+    # homographic particle or the generic predicate article.
+    if lang == "ja" and surface == "な" and lemma == "だ" and pos == "助動詞":
+        return db.scalar(
+            select(GrammarItem).where(
+                GrammarItem.lang == lang, GrammarItem.key == "な@助動詞",
+            ).limit(1)
+        )
+    return _find_grammar(db, lang, [lemma, surface], pos)
+
+
 def _parts(db: Session, lang: str, tok: dict) -> list[dict]:
     morphs = tok.get("m") or []
     if len(morphs) < 2:
@@ -68,7 +83,7 @@ def _parts(db: Session, lang: str, tok: dict) -> list[dict]:
     for m in morphs:
         kb = None
         if _is_function_pos(lang, str(m.get("p", ""))):
-            row = _find_grammar(db, lang, [m.get("l"), m.get("f")], str(m.get("p", "")))
+            row = _grammar_for_form(db, lang, m.get("f"), m.get("l"), str(m.get("p", "")))
             kb = _grammar_view(row) if row else None
         out.append({"form": m.get("f", ""), "label": m.get("d", ""), "kb": kb})
     return out
@@ -156,7 +171,7 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
 
     # 1. Служебные слова: не переводим машиной, а объясняем по справочнику
     if _is_function_pos(lang, pos):
-        row = _find_grammar(db, lang, [lemma, s], pos if lang == "ko" else "")
+        row = _grammar_for_form(db, lang, s, lemma, pos)
         if row:
             card.update(kind="grammar", source="kb", trust="curated", grammar=_grammar_view(row), level=row.level)
         else:

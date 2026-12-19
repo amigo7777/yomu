@@ -32,6 +32,25 @@ export type WordInfo = {
   level: string | null;
   parts: { form: string; label: string }[];
 };
+export type CodepointRange = { start: number; end: number };
+export type SentenceSegment = CodepointRange & { index: number; text: string };
+export type SentenceAlignment = {
+  source_lang: Lang;
+  target_lang: "ru" | "en";
+  offset_encoding: "unicode_codepoint";
+  source_segments: SentenceSegment[];
+  target_segments: SentenceSegment[];
+  units: {
+    source_indices: number[];
+    target_indices: number[];
+    source_start: number | null;
+    source_end: number | null;
+    target_start: number | null;
+    target_end: number | null;
+    alignment_type: string;
+    status: "matched" | "possible_addition" | "possible_omission";
+  }[];
+};
 export type TranslateOut = {
   translation: string;
   source: string;
@@ -40,6 +59,50 @@ export type TranslateOut = {
   tip: string;
   explained: boolean;
   words: WordInfo[];
+  grammar_patterns?: { id: string; pattern: string; surface: string; start: number; end: number; meaning: string; status: "candidate" }[];
+  alignment?: SentenceAlignment | null;
+};
+export type ContextLookupIn = {
+  lang: Lang;
+  text: string;
+  source_start: number;
+  source_end: number;
+  source_kind: "word" | "phrase";
+  offset_encoding: "unicode_codepoint";
+  translation: string;
+  target_lang: "ru";
+  alignment: SentenceAlignment | null;
+  mode: "alignment";
+};
+export type ContextCandidate = {
+  gloss: string;
+  gloss_lang: string;
+  reading_match: "match" | "mismatch" | "unknown";
+};
+export type ContextLookupOut = {
+  offset_encoding: "unicode_codepoint";
+  source_kind: "word" | "phrase";
+  mode: "lexical" | "semantic" | "alignment";
+  status: string;
+  reason: string;
+  context: {
+    source_lang: Lang;
+    source_text: string;
+    source_start: number;
+    source_end: number;
+    occurrence: CodepointRange & { token: Token };
+    target_status: string;
+    target: (CodepointRange & { lang: string; text: string; scope: string; provenance: string }) | null;
+  };
+  lexical: { assessments: { candidate: ContextCandidate }[] };
+  word_alignment: {
+    status: string;
+    reason: string;
+    suggested_span: (CodepointRange & { text: string; word_count: number }) | null;
+    suggested_candidate_index: number | null;
+    candidate_reason: string | null;
+    margin: number | null;
+  } | null;
 };
 export type GrammarView = {
   title: string;
@@ -168,6 +231,8 @@ export const api = {
     request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: context.slice(0, 400) }) }),
   translate: (lang: Lang, text: string, explain: boolean) =>
     request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain }) }),
+  contextLookup: (body: ContextLookupIn) =>
+    request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
 
   vocab: (lang?: Lang) => request<VocabItem[]>("/vocab" + (lang ? `?lang=${lang}` : "")),
   vocabLemmas: (lang: Lang) => request<string[]>(`/vocab/lemmas?lang=${lang}`),
