@@ -26,12 +26,13 @@ from app.schemas import TranslateIn
 class LanguageModuleTests(unittest.TestCase):
     def test_registered_source_and_target_capabilities_are_separate(self):
         self.assertEqual(set(LANGUAGE_MODULES), {"ja", "ko", "ru", "en"})
-        self.assertEqual(nlp.SUPPORTED, ("ja", "ko"))
+        self.assertEqual(nlp.SUPPORTED, ("ja", "ko", "en"))
         self.assertEqual(set(get_args(SourceLanguage)), set(nlp.SUPPORTED))
         self.assertEqual(set(get_args(SourceLang)), set(nlp.SUPPORTED))
         self.assertEqual(set(NLLB_SOURCE_CODES), set(nlp.SUPPORTED))
-        self.assertEqual(set(get_args(TargetLang)), set(get_args(TargetLanguage)))
-        self.assertEqual(set(NLLB_TARGET_CODES), {"ru", "en"})
+        self.assertEqual(set(get_args(TargetLang)), {"ru", "en"})
+        self.assertEqual(set(get_args(TargetLanguage)), {"ru", "en", "ja"})
+        self.assertEqual(set(NLLB_TARGET_CODES), {"ru", "en", "ja"})
         self.assertEqual(set(MADLAD_TARGET_CODES), set(NLLB_TARGET_CODES))
         self.assertEqual(SUPPORTED_ALIGNMENT_PAIRS, {("ja", "ru"), ("ja", "en")})
         for lang, module in LANGUAGE_MODULES.items():
@@ -42,7 +43,7 @@ class LanguageModuleTests(unittest.TestCase):
         self.assertFalse(nlp.get_source_module("ko").contextual_translation)
 
     def test_unsupported_source_is_rejected_explicitly(self):
-        for lang in ("ru", "en", "fr"):
+        for lang in ("ru", "fr"):
             with self.subTest(lang=lang):
                 with self.assertRaises(ValueError):
                     nlp.analyze(lang, "text")
@@ -53,19 +54,19 @@ class LanguageModuleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             nlp.segment_sentences("text", "fr")
         # A provider code alone must not enable an unsupported book language.
-        with patch.dict(NLLB_SOURCE_CODES, {"en": "eng_Latn"}), self.assertRaises(ValueError):
-            validate_pair("en", "ru")
+        with patch.dict(NLLB_SOURCE_CODES, {"fr": "fra_Latn"}), self.assertRaises(ValueError):
+            validate_pair("fr", "ru")
 
     def test_registry_import_does_not_initialize_heavy_analyzers(self):
         code = """
 import sys
 from app import nlp
 from app.providers import languages
-assert nlp.SUPPORTED == ("ja", "ko")
+assert nlp.SUPPORTED == ("ja", "ko", "en")
 assert nlp.segment_sentences("Dr. Smith arrived.", "en")[0].text == "Dr. Smith arrived."
 assert nlp.segment_sentences("고양이.", "ko")[0].text == "고양이."
-for module in ("app.nlp.ja", "app.nlp.ko", "app.nlp.grammar_patterns",
-               "fugashi", "kiwipiepy", "torch", "transformers", "sentence_transformers"):
+for module in ("app.nlp.ja", "app.nlp.ko", "app.nlp.en", "app.nlp.grammar_patterns",
+               "fugashi", "kiwipiepy", "spacy", "torch", "transformers", "sentence_transformers"):
     assert module not in sys.modules, module
 """
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)

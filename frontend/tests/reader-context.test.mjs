@@ -236,3 +236,20 @@ test("English suggestion must match language, text, and exact target offsets", (
   assert.equal(responseMatchesInput(input, result), false);
   assert.equal(suggestedMatch(input, result), null);
 });
+
+test("English sentences use exact server ranges including abbreviations and astral characters", () => {
+  const q = para([x("🐈 "), w("Dr."), x(" "), w("Smith"), x(" "), w("arrived"), x(". "), w("He"), x(" "), w("left"), x(".")]);
+  const first = "🐈 Dr. Smith arrived.";
+  const next = "He left.";
+  q.sentences = [{index: 0, text: first, start: 0, end: cpLength(first)},
+                 {index: 1, text: next, start: cpLength(first)+1, end: cpLength(q.text)}];
+  const selection = wordSelection(q, 4, 3);
+  const req = sentenceRequest(q, selection, "en", "ru");
+  assert.equal(req.text, first);
+  assert.deepEqual(req.origin, {pi:4, start:0, end:cpLength(first)});
+  assert.equal(sentenceRequest(q, wordSelection(q,4,9), "en", "ru").text, next);
+  assert.equal(sentenceRequest({...q,sentences:undefined},selection,"en","ru"),null);
+  assert.equal(sentenceRequest({...q,sentences:[{...q.sentences[0],end:cpLength(first)-1},q.sentences[1]]},selection,"en","ru"),null);
+  assert.equal(makeContextInput({...req,targetLang:"ja"},q,selection,"en",translation("スミス博士が到着した。","ja","en")),null);
+  assert.equal(makeContextInput(req,q,selection,"en",translation("Доктор Смит прибыл.","ru","en")).source_start,6);
+});

@@ -1,8 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from .providers.languages import SourceLanguage, TargetLanguage
+from .providers.languages import SourceLanguage, TargetLanguage, validate_pair
 
 
 class Credentials(BaseModel):
@@ -42,9 +42,14 @@ class TranslateIn(BaseModel):
     explain: bool = True
     target_lang: TargetLanguage = "ru"
 
+    @model_validator(mode="after")
+    def supported_pair(self):
+        validate_pair(self.lang, self.target_lang)
+        return self
+
 
 class VocabIn(BaseModel):
-    lang: str = Field(pattern="^(ja|ko)$")
+    lang: SourceLanguage
     word: str = Field(min_length=1, max_length=200)
     surface: str = Field(min_length=1, max_length=200)
     reading: str | None = None

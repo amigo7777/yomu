@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import User, VocabItem
+from ..nlp.languages import SourceLanguage
 from ..schemas import VocabIn, VocabOut
 
 router = APIRouter(prefix="/vocab", tags=["vocab"])
@@ -26,7 +27,7 @@ def list_vocab(lang: str | None = None, db: Session = Depends(get_db), user: Use
 
 
 @router.get("/lemmas", response_model=list[str])
-def lemmas(lang: str = Query(pattern="^(ja|ko)$"), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def lemmas(lang: SourceLanguage = Query(), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     return list(db.scalars(select(VocabItem.word).where(VocabItem.user_id == user.id, VocabItem.lang == lang)))
 
 

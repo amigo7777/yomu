@@ -1,6 +1,6 @@
 import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, Book, errMsg, GrammarView, Lang, LookupCard, Para, TargetLang, Token, TranslateOut } from "../api";
+import { api, Book, errMsg, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
 import "../kb.css";
 import {
   ContextCache, cpLength, cpSlice, makeContextInput, phraseSelection, rangeRequest,
@@ -290,7 +290,7 @@ function TranslationCard(props: {
                         {w.level && <span className="badge">{w.level}</span>}
                       </div>
                       <div className="muted small">{w.pos}{w.lemma !== w.surface && <> · от <span lang={lang}>{w.lemma}</span></>}</div>
-                      {w.parts.length > 1 && (
+                      {(w.parts.length > 1 || (lang === "en" && w.parts.some(p => p.label !== w.pos))) && (
                         <ul className="parts">
                           {w.parts.map((p, j) => (
                             <li key={j}><b lang={lang}>{p.form}</b> — {p.label}</li>
@@ -410,7 +410,7 @@ function ReaderBook({ id }: { id: string }) {
     setCard(null);
     setLookupErr("");
     api
-      .lookup(book.lang, t, sentenceAt(p.tokens, sel.ti, book.lang))
+      .lookup(book.lang, t, book.lang === "en" ? cpSlice(sentenceAt(p, sel.ti, book.lang), 0, 500) : sentenceAt(p, sel.ti, book.lang))
       .then((r) => !cancelled && setCard(r))
       .catch((e) => !cancelled && setLookupErr(errMsg(e)));
     return () => {
@@ -464,7 +464,11 @@ function ReaderBook({ id }: { id: string }) {
     const p = paras[sel.pi];
     const word = wordSelection(p, sel.pi, sel.ti);
     const next = word && sentenceRequest(p, word, book.lang, targetLang);
-    runTranslate(next || { text: sentenceAt(p.tokens, sel.ti, book.lang), label: "Предложение", targetLang, origin: null });
+    if (!next && book.lang === "en") {
+      setLookupErr("Не удалось определить границы предложения.");
+      return;
+    }
+    runTranslate(next || { text: sentenceAt(p, sel.ti, book.lang), label: "Предложение", targetLang, origin: null });
   }
 
   function translateSelected() {
@@ -476,7 +480,7 @@ function ReaderBook({ id }: { id: string }) {
   }
 
   async function runContext(selection: SourceSelection) {
-    if (!book || contextRunning.current) return;
+    if (!book || targetLang === "ja" || contextRunning.current) return;
     const p = paras[selection.pi];
     if (!p) return;
     const sentence = sentenceRequest(p, selection, book.lang, targetLang);
@@ -544,7 +548,7 @@ function ReaderBook({ id }: { id: string }) {
   }
 
   function changeTargetLanguage(next: TargetLang) {
-    if (next === targetLang) return;
+    if (!book || next === targetLang || !TARGET_LANGS[book.lang].includes(next)) return;
     setTargetLang(next);
     // Keep the exact open text, label and origin. A new translation replaces
     // the old one in the same card; changing language with no card is idle.
@@ -626,7 +630,7 @@ function ReaderBook({ id }: { id: string }) {
         surface: t.s,
         reading: (card?.reading ?? (book.lang === "ja" ? t.r : t.ro)) || null,
         translation: first,
-        context: sentenceAt(p.tokens, sel.ti, book.lang),
+        context: sentenceAt(p, sel.ti, book.lang),
         book_id: book.id,
       });
       setSaved((s) => new Set(s).add(lemma));
@@ -697,8 +701,7 @@ function ReaderBook({ id }: { id: string }) {
           <label className="inline small">
             Язык перевода
             <select value={targetLang} onChange={(e) => changeTargetLanguage(e.target.value as TargetLang)}>
-              <option value="ru">Русский</option>
-              <option value="en">Английский</option>
+              {TARGET_LANGS[book.lang].map(lang => <option key={lang} value={lang}>{TARGET_LANG_NAME[lang]}</option>)}
             </select>
           </label>
           <label className="inline small explain-toggle">
@@ -706,6 +709,7 @@ function ReaderBook({ id }: { id: string }) {
             Грамматический разбор
           </label>
         </div>
+        {targetLang === "ja" && hasPanel && <p className="muted small">Сопоставление слов и фраз с японским переводом пока недоступно.</p>}
         {!hasPanel && <p className="muted hint">Нажмите на слово, чтобы увидеть чтение и перевод. Выделите фразу, чтобы перевести её целиком.</p>}
         {tok && sel && (
           <WordCard
@@ -717,7 +721,7 @@ function ReaderBook({ id }: { id: string }) {
             onSave={saveWord}
             onSentence={translateSentence}
             onParagraph={() => translateParagraph(sel.pi)}
-            onContext={word ? () => void runContext(word) : null}
+            onContext={word && targetLang !== "ja" ? () => void runContext(word) : null}
             contextBusy={contextBusy}
           />
         )}
@@ -750,7 +754,7 @@ function ReaderBook({ id }: { id: string }) {
           <button className="btn primary small" onMouseDown={(e) => e.preventDefault()} onClick={translateSelected}>
             Перевести
           </button>
-          {phrase && <button className="btn ghost small" disabled={contextBusy} onMouseDown={(e) => e.preventDefault()}
+          {phrase && targetLang !== "ja" && <button className="btn ghost small" disabled={contextBusy} onMouseDown={(e) => e.preventDefault()}
             onClick={() => void runContext(phrase)}>Сопоставить</button>}
         </div>
       )}
