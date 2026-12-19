@@ -1,14 +1,12 @@
-from collections.abc import Callable
-from ..common import SentenceSegment, segment_japanese_sentences
-from ..english import segment_english_sentences
-from ..russian import segment_russian_sentences
+from ..common import SentenceSegment
+from ..languages import SentenceSegmenter, get_language_module
 from ...providers.result import TranslationResult
 from .base import EmbeddingProvider
 from .dynamic import DynamicProgrammingAligner
 from .models import AlignmentResult, AlignmentUnit
 from .scorer import AlignmentProfile, AlignmentScorer
 
-Segmenter = Callable[[str], list[SentenceSegment]]
+Segmenter = SentenceSegmenter
 
 
 class TranslationAligner:
@@ -18,8 +16,10 @@ class TranslationAligner:
         self.provider = embedding_provider
         self.dynamic = DynamicProgrammingAligner(max_group_size)
         self.profile = profile or AlignmentProfile()
-        self.segmenters = {"ja": segment_japanese_sentences, "ru": segment_russian_sentences,
-                           "en": segment_english_sentences}
+        # Keep the existing default alignment capability separate from
+        # segmenter availability (Korean sentence alignment is not enabled).
+        self.segmenters = {lang: get_language_module(lang).segmenter
+                           for lang in ("ja", "ru", "en")}
         self.segmenters.update(segmenters or {})
 
     def align(self, result: TranslationResult) -> AlignmentResult:

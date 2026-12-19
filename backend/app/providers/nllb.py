@@ -1,8 +1,8 @@
 import threading
 
 from ..config import settings
-from ..nlp import textcheck
-from .context_input import japanese_spans
+from ..nlp import get_source_module, textcheck
+from .context_input import contextual_spans
 from .languages import NLLB_SOURCE_CODES, NLLB_TARGET_CODES, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
 
@@ -60,9 +60,9 @@ class NllbTranslator:
         validate_pair(lang, target_lang)
         with self._lock:
             self._load()
-            if lang == "ja" and settings.translation_context_enabled:
+            if settings.translation_context_enabled and get_source_module(lang).contextual_translation:
                 self._tok.src_lang = NLLB_SOURCE_CODES[lang]
-                spans = japanese_spans(text, lambda s: len(self._tok(
+                spans = contextual_spans(text, lang, lambda s: len(self._tok(
                     s, truncation=False, add_special_tokens=True
                 ).input_ids))
                 pairs = ((s, textcheck.collapse_repeats(

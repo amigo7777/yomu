@@ -2,7 +2,7 @@ from dataclasses import dataclass
 import re
 
 
-_END = {"ja": "。！？!?", "ko": ".!?。"}
+_KO_END = ".!?。"
 _CLOSE = "」』）)”\"’"
 
 
@@ -19,8 +19,8 @@ class SentenceSegment:
 _JA_TERMINATORS = frozenset("。｡！？!?")
 _JA_CLOSERS = frozenset("」』）】〕〉》］｝)]}”’\"'»")
 _KO_PATTERN = re.compile(
-    rf"[^{re.escape(_END['ko'])}\n]*[{re.escape(_END['ko'])}]+"
-    rf"[{re.escape(_CLOSE)}]*|[^{re.escape(_END['ko'])}\n]+"
+    rf"[^{re.escape(_KO_END)}\n]*[{re.escape(_KO_END)}]+"
+    rf"[{re.escape(_CLOSE)}]*|[^{re.escape(_KO_END)}\n]+"
 )
 
 
@@ -87,16 +87,24 @@ def segment_japanese_sentences(text: str) -> list[SentenceSegment]:
     return segments
 
 
-def split_sentences(text: str, lang: str) -> list[str]:
-    """Compatibility wrapper used by translation providers."""
-    if lang == "ja":
-        return [segment.text for segment in segment_japanese_sentences(text)]
-    if lang == "en":
-        from .english import segment_english_sentences
-        return [segment.text for segment in segment_english_sentences(text)]
+def segment_korean_sentences(text: str) -> list[SentenceSegment]:
+    """Legacy Korean boundaries, now with direct Unicode code point offsets.
 
-    pattern = _KO_PATTERN if lang == "ko" else re.compile(
-        rf"[^{re.escape('.!?。')}\n]*[{re.escape('.!?。')}]+"
-        rf"[{re.escape(_CLOSE)}]*|[^{re.escape('.!?。')}\n]+"
-    )
-    return [match.group().strip() for match in pattern.finditer(text) if match.group().strip()]
+    Preserve the old pattern, including newline boundaries and closing quotes.
+    No analyzer or normalization is needed for sentence segmentation.
+    """
+    result = []
+    for match in _KO_PATTERN.finditer(text):
+        raw = match.group()
+        sentence = raw.strip()
+        if sentence:
+            start = match.start() + len(raw) - len(raw.lstrip())
+            result.append(SentenceSegment(len(result), sentence, start, start + len(sentence)))
+    return result
+
+
+def split_sentences(text: str, lang: str) -> list[str]:
+    """Compatibility wrapper returning only text from the language registry."""
+    # Local import avoids a cycle: the registry also imports this module.
+    from .languages import segment_sentences
+    return [segment.text for segment in segment_sentences(text, lang)]

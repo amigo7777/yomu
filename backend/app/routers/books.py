@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .. import storage
+from .. import nlp, storage
 from ..config import settings
 from ..db import get_db
 from ..deps import get_current_user
@@ -46,8 +46,8 @@ def upload(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if lang not in ("ja", "ko"):
-        raise HTTPException(422, "Язык книги: ja или ko")
+    if lang not in nlp.SUPPORTED:
+        raise HTTPException(422, "Язык книги: " + " или ".join(nlp.SUPPORTED))
     name = file.filename or "book"
     ext = os.path.splitext(name)[1].lower()
     if ext not in ALLOWED:

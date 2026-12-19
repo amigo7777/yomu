@@ -11,7 +11,6 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import DictEntry, TranslationCache, User
 from ..nlp import grammar, levels
-from ..nlp.grammar_patterns import recognize
 from ..nlp.alignment.service import alignment_requested, try_alignment
 from ..providers import get_explainer, get_translator
 from ..providers.cache_key import translation_cache_key
@@ -48,6 +47,7 @@ def word_levels(db: Session, lang: str, lemmas: list[str]) -> dict[str, str]:
 def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     text = body.text.strip()
     target_lang = body.target_lang
+    source_module = nlp.get_source_module(body.lang)
     if target_lang == "en" and not supports_english(
         settings.translation_provider, settings.translation_fallback.strip().lower(),
     ):
@@ -64,8 +64,8 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         for w in words:
             w["level"] = lv.get(w["lemma"])
         result = {"words": words, "level": levels.hardest(body.lang, list(lv.values())), "notes": [], "tip": "", "explained": False}
-        if body.lang == "ja":
-            result["grammar_patterns"] = recognize(tokens)
+        if source_module.grammar is not None:
+            result["grammar_patterns"] = source_module.grammar(tokens)
             result["grammar_offset_encoding"] = "unicode_codepoint"
         translated = False
         if explainer:
@@ -100,8 +100,7 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         return result
 
     key = translation_cache_key(text, body.lang, body.explain and explainer is not None, target_lang)
-    if body.lang == "ja":
-        key += ":ja-nlp-v2:grammar-v1"
+    key += source_module.cache_suffix
     if align:
         # Keep ja->ru cache keys byte-for-byte unchanged. English gets its
         # own version, separate from the pre-6.2 translation-only cache.

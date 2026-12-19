@@ -1,7 +1,8 @@
 """Translation capabilities, separate from the languages that Reader can analyze."""
 from typing import Literal
 
-SourceLanguage = Literal["ja", "ko"]
+from ..nlp.languages import SUPPORTED, SourceLanguage
+
 TargetLanguage = Literal["ru", "en"]
 
 # Only expose pairs with the existing source analyzers. Model support alone
@@ -13,7 +14,8 @@ LOCAL_PROVIDERS = frozenset({"madlad", "nllb"})
 
 
 def validate_pair(source_lang: str, target_lang: str) -> None:
-    if source_lang not in NLLB_SOURCE_CODES or target_lang not in NLLB_TARGET_CODES:
+    if (source_lang not in SUPPORTED or source_lang not in NLLB_SOURCE_CODES
+            or target_lang not in NLLB_TARGET_CODES):
         raise ValueError(f"Unsupported translation pair: {source_lang} -> {target_lang}")
 
 

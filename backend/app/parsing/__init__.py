@@ -3,7 +3,7 @@ import os
 import re
 import tempfile
 
-from ..nlp.common import split_sentences
+from ..nlp import get_source_module, segment_sentences
 
 MAX_PARAGRAPH = 700  # длиннее — режем по предложениям
 
@@ -16,18 +16,20 @@ def _split_long(text: str, lang: str) -> list[str]:
     if len(text) <= MAX_PARAGRAPH:
         return [text]
     parts, cur = [], ""
-    for sent in split_sentences(text, lang):
+    joiner = get_source_module(lang).paragraph_joiner
+    for segment in segment_sentences(text, lang):
+        sent = segment.text
         if cur and len(cur) + len(sent) > MAX_PARAGRAPH:
             parts.append(cur)
             cur = ""
-        cur += sent if lang == "ja" or not cur else " " + sent
+        cur += (joiner if cur else "") + sent
     if cur:
         parts.append(cur)
     return parts
 
 
 def parse_txt(data: bytes, lang: str) -> list[str]:
-    for enc in ("utf-8-sig", "cp932" if lang == "ja" else "cp949"):
+    for enc in get_source_module(lang).txt_encodings:
         try:
             text = data.decode(enc)
             break
@@ -69,7 +71,7 @@ def parse_epub(data: bytes, lang: str) -> list[str]:
 def parse_pdf(data: bytes, lang: str) -> list[str]:
     import fitz  # PyMuPDF
 
-    joiner = "" if lang == "ja" else " "
+    joiner = get_source_module(lang).paragraph_joiner
     doc = fitz.open(stream=data, filetype="pdf")
     out: list[str] = []
     for page in doc:
@@ -87,6 +89,7 @@ def parse_pdf(data: bytes, lang: str) -> list[str]:
 
 
 def extract_paragraphs(filename: str, data: bytes, lang: str) -> list[str]:
+    get_source_module(lang)  # Do not silently process a target-only language.
     ext = os.path.splitext(filename)[1].lower()
     if ext == ".txt":
         raw = parse_txt(data, lang)
