@@ -102,7 +102,7 @@ class EnglishSourceTests(unittest.TestCase):
                 keys.append(key)
             self.assertNotEqual(*keys)
             translate.get_explainer.assert_not_called()
-        for source,target in (("en", "en"), ("ko", "ja"), ("ja", "ja"), ("ru", "en")):
+        for source,target in (("en", "en"), ("ko", "ja"), ("ja", "ja"), ("ru", "ru")):
             with self.assertRaises(ValidationError):
                 TranslateIn(lang=source, text=text, target_lang=target)
 

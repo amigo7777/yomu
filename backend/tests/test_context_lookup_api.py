@@ -106,6 +106,24 @@ class ContextLookupApiTests(unittest.TestCase):
         self.db.commit.assert_not_called()
         self.db.merge.assert_not_called()
 
+    def test_russian_source_exact_occurrence_and_default_english_context(self):
+        self.generator.return_value.generate.side_effect = lambda lang, token: build_candidates(
+            lang, token, [LexicalRecord("dictionary", 42, token["l"], None, {"en": ["cat"]})])
+        with patch.object(lookup_service, "embedding_session") as session:
+            response = self.post(lang="ru", text="Кошка спит. Кошка бежит.",
+                                 source_start=12, source_end=17, translation=None)
+        self.assertEqual(response.status_code, 200, response.text)
+        value = response.json()
+        self.assertEqual(value["context"]["source_text"], "Кошка бежит.")
+        self.assertEqual(value["context"]["occurrence"]["token"]["l"], "кошка")
+        self.assertEqual(value["context"]["occurrence"]["start"], 12)
+        session.assert_not_called()
+        response = self.post(lang="ru", text="Кошка спит.", source_start=0, source_end=5,
+                             translation="The cat sleeps.")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["context"]["target"]["lang"], "en")
+        self.assertEqual(response.json()["status"], "suggested")
+
     def test_alignment_selects_span_and_sense_and_limits_output_only(self):
         encoder = self.hand_encoder()
         with self.encoder(encoder):
@@ -194,7 +212,8 @@ class ContextLookupApiTests(unittest.TestCase):
             {"source_kind": "phrase"},  # lexical phrase is not a dictionary lookup
             {"mode": "alignment", "source_kind": "phrase", "source_end": 6},
             {"target_lang": "ja"},
-            {"lang": "ru"},
+            {"lang": "fr"},
+            {"lang": "ru", "target_lang": "ru"},
             {"lang": "en", "target_lang": "en"},
             {"offset_encoding": "utf16"},
             {"mode": "unknown"},

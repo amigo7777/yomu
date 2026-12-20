@@ -1,7 +1,7 @@
-export type Lang = "ja" | "ko" | "en";
-export type TargetLang = "ru" | "en" | "ja";
-export const TARGET_LANGS: Record<Lang, readonly TargetLang[]> = { ja: ["ru", "en"], ko: ["ru", "en"], en: ["ru", "ja"] };
-export const TARGET_LANG_NAME: Record<TargetLang, string> = { ru: "Русский", en: "Английский", ja: "Японский" };
+export type Lang = "ja" | "ko" | "en" | "ru";
+export type TargetLang = "ru" | "en" | "ja" | "ko";
+export const TARGET_LANGS: Record<Lang, readonly TargetLang[]> = { ja: ["ru", "en"], ko: ["ru", "en"], en: ["ru", "ja"], ru: ["en", "ja", "ko"] };
+export const TARGET_LANG_NAME: Record<TargetLang, string> = { ru: "Русский", en: "Английский", ja: "Японский", ko: "Корейский" };
 export type Morph = {
   f: string; p: string; d: string; l?: string;
   // English analyzer only; head is an original Unicode code-point offset.
@@ -79,7 +79,7 @@ export type ContextLookupIn = {
   source_kind: "word" | "phrase";
   offset_encoding: "unicode_codepoint";
   translation: string;
-  target_lang: Exclude<TargetLang, "ja">;
+  target_lang: Exclude<TargetLang, "ja" | "ko">;
   alignment: SentenceAlignment | null;
   mode: "alignment";
 };
@@ -138,6 +138,7 @@ export type LookupCard = {
   romanization: string | null;
   pos: string | null;
   translation: string | null;
+  translation_lang?: "en" | "ru";
   level: string | null;
   grammar: GrammarView | null;
   name: {
@@ -238,7 +239,7 @@ export const api = {
 
   lookup: (lang: Lang, token: Token, context: string) =>
     request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: context.slice(0, 400) }) }),
-  translate: (lang: Lang, text: string, explain: boolean, targetLang: TargetLang = "ru") =>
+  translate: (lang: Lang, text: string, explain: boolean, targetLang: TargetLang = lang === "ru" ? "en" : "ru") =>
     request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain, target_lang: targetLang }) }),
   contextLookup: (body: ContextLookupIn) =>
     request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
@@ -250,4 +251,4 @@ export const api = {
   removeVocab: (id: number) => request<void>(`/vocab/${id}`, { method: "DELETE" }),
 };
 
-export const LANG_NAME: Record<Lang, string> = { ja: "Японский", ko: "Корейский", en: "Английский" };
+export const LANG_NAME: Record<Lang, string> = { ja: "Японский", ko: "Корейский", en: "Английский", ru: "Русский" };

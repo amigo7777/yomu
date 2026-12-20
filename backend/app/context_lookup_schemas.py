@@ -3,13 +3,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .providers.languages import SourceLanguage as SourceLang, validate_pair
+from .providers.languages import SourceLanguage as SourceLang, default_target, validate_pair
 from .nlp.wsd.context import WordContext
 from .nlp.wsd.resolver import CandidateAssessment
 from .nlp.wsd.semantic import RankedCandidate, SemanticRankingProfile
 from .nlp.wsd.word_alignment import RankedSpan, TargetSpan, WordAlignmentProfile
 
-TargetLang = Literal["ru", "en"]  # target span matcher is not Japanese-aware yet
+TargetLang = Literal["ru", "en"]  # supported target span matchers; Japanese/Korean remain disabled
 Offset = Annotated[int, Field(strict=True, ge=0, le=4000)]
 SourceKind = Literal["word", "phrase"]
 LookupMode = Literal["lexical", "semantic", "alignment"]
@@ -57,6 +57,8 @@ class ContextLookupIn(BaseModel):
 
     @model_validator(mode="after")
     def validate_selection(self):
+        if "target_lang" not in self.model_fields_set:
+            self.target_lang = default_target(self.lang)
         validate_pair(self.lang, self.target_lang)
         if not self.text.strip():
             raise ValueError("Source text must not be blank")

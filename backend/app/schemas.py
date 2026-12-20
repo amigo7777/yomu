@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from .providers.languages import SourceLanguage, TargetLanguage, validate_pair
+from .providers.languages import SourceLanguage, TargetLanguage, default_target, validate_pair
 
 
 class Credentials(BaseModel):
@@ -40,10 +40,12 @@ class TranslateIn(BaseModel):
     lang: SourceLanguage
     text: str = Field(min_length=1, max_length=3000)
     explain: bool = True
-    target_lang: TargetLanguage = "ru"
+    target_lang: TargetLanguage = Field(default="ru", description="Default: en for Russian source, ru for other sources")
 
     @model_validator(mode="after")
     def supported_pair(self):
+        if "target_lang" not in self.model_fields_set:
+            self.target_lang = default_target(self.lang)
         validate_pair(self.lang, self.target_lang)
         return self
 

@@ -2,7 +2,7 @@ import logging
 from functools import lru_cache
 
 from ..config import settings
-from .languages import requires_local, supports_local, validate_pair
+from .languages import default_target, requires_local, supports_local, validate_pair
 
 log = logging.getLogger(__name__)
 
@@ -59,11 +59,15 @@ class FallbackTranslator:
     def translate_detailed(self, text: str, lang: str, *, target_lang: str = "ru"):
         return self._translation("translate_detailed", text, lang, target_lang)
 
-    def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
-        validate_pair(lang, "ru")
-        if lang == "en" and not supports_local(self.primary.name, self.fallback.name):
-            raise ValueError("English source requires local MADLAD/NLLB providers")
-        return self._call("translate_word", word, lang, context)
+    def translate_word(self, word: str, lang: str, context: str | None = None,
+                       *, target_lang: str | None = None) -> str:
+        target = default_target(lang) if target_lang is None else target_lang
+        validate_pair(lang, target)
+        if requires_local(lang, target) and not supports_local(self.primary.name, self.fallback.name):
+            raise ValueError("This translation pair requires local MADLAD/NLLB providers")
+        if target == "ru":
+            return self._call("translate_word", word, lang, context)
+        return self._call("translate_word", word, lang, context, target_lang=target)
 
 
 @lru_cache

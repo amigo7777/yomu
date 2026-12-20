@@ -3,7 +3,7 @@ import threading
 from ..config import settings
 from ..nlp import get_source_module, textcheck
 from .context_input import contextual_spans
-from .languages import NLLB_SOURCE_CODES, NLLB_TARGET_CODES, validate_pair
+from .languages import NLLB_SOURCE_CODES, NLLB_TARGET_CODES, default_target, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
 
 
@@ -72,8 +72,10 @@ class NllbTranslator:
                          for s in legacy_spans(text, lang))
             return assemble(text, lang, target_lang, self.name, settings.nllb_model, pairs)
 
-    def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
-        validate_pair(lang, "ru")
+    def translate_word(self, word: str, lang: str, context: str | None = None,
+                       *, target_lang: str | None = None) -> str:
+        target = default_target(lang) if target_lang is None else target_lang
+        validate_pair(lang, target)
         with self._lock:
             self._load()
-            return self._run(word, lang, 4)
+            return self._run(word, lang, 4) if target == "ru" else self._run(word, lang, 4, target_lang=target)

@@ -253,3 +253,22 @@ test("English sentences use exact server ranges including abbreviations and astr
   assert.equal(makeContextInput({...req,targetLang:"ja"},q,selection,"en",translation("スミス博士が到着した。","ja","en")),null);
   assert.equal(makeContextInput(req,q,selection,"en",translation("Доктор Смит прибыл.","ru","en")).source_start,6);
 });
+
+test("Russian source uses server ranges, defaults to English context, and rejects JA/KO alignment", () => {
+  const q = para([x("🐈 "), w("г"), x(". "), w("Москва"), x(". "), w("Дети"), x(" "), w("читали"), x(" "), w("книгу"), x(".")]);
+  const first = "🐈 г. Москва.", second = "Дети читали книгу.";
+  q.sentences = [{index:0,start:0,end:cpLength(first),text:first},
+    {index:1,start:cpLength(first)+1,end:cpLength(q.text),text:second}];
+  const selection = wordSelection(q, 4, 3);
+  const req = sentenceRequest(q, selection, "ru", "en");
+  assert.equal(req.text, first);
+  assert.equal(sentenceRequest(q,wordSelection(q,4,7),"ru","en").text,second);
+  assert.equal(sentenceRequest({...q,sentences:undefined},selection,"ru","en"),null);
+  const input = makeContextInput(req,q,selection,"ru",translation("City of Moscow.","en","ru"));
+  assert.equal(input.source_start,5);
+  assert.equal(input.target_lang,"en");
+  for (const target of ["ja","ko"]) {
+    assert.equal(makeContextInput({...req,targetLang:target},q,selection,"ru",translation("test",target,"ru")),null);
+  }
+  assert.equal(makeContextInput(req,q,selection,"ru",translation("test","en","ja")),null);
+});

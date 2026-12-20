@@ -124,6 +124,7 @@ export default function Library() {
               <option value="ja">Японский</option>
               <option value="ko">Корейский</option>
               <option value="en">Английский</option>
+              <option value="ru">Русский</option>
             </select>
           </label>
           <label>

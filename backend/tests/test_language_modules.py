@@ -26,13 +26,13 @@ from app.schemas import TranslateIn
 class LanguageModuleTests(unittest.TestCase):
     def test_registered_source_and_target_capabilities_are_separate(self):
         self.assertEqual(set(LANGUAGE_MODULES), {"ja", "ko", "ru", "en"})
-        self.assertEqual(nlp.SUPPORTED, ("ja", "ko", "en"))
+        self.assertEqual(nlp.SUPPORTED, ("ja", "ko", "en", "ru"))
         self.assertEqual(set(get_args(SourceLanguage)), set(nlp.SUPPORTED))
         self.assertEqual(set(get_args(SourceLang)), set(nlp.SUPPORTED))
         self.assertEqual(set(NLLB_SOURCE_CODES), set(nlp.SUPPORTED))
         self.assertEqual(set(get_args(TargetLang)), {"ru", "en"})
-        self.assertEqual(set(get_args(TargetLanguage)), {"ru", "en", "ja"})
-        self.assertEqual(set(NLLB_TARGET_CODES), {"ru", "en", "ja"})
+        self.assertEqual(set(get_args(TargetLanguage)), {"ru", "en", "ja", "ko"})
+        self.assertEqual(set(NLLB_TARGET_CODES), {"ru", "en", "ja", "ko"})
         self.assertEqual(set(MADLAD_TARGET_CODES), set(NLLB_TARGET_CODES))
         self.assertEqual(SUPPORTED_ALIGNMENT_PAIRS, {("ja", "ru"), ("ja", "en")})
         for lang, module in LANGUAGE_MODULES.items():
@@ -43,9 +43,11 @@ class LanguageModuleTests(unittest.TestCase):
         self.assertFalse(nlp.get_source_module("ko").contextual_translation)
         self.assertFalse(nlp.get_source_module("en").contextual_translation)
         self.assertIsNotNone(nlp.get_source_module("en").grammar)
+        self.assertFalse(nlp.get_source_module("ru").contextual_translation)
+        self.assertIsNone(nlp.get_source_module("ru").grammar)
 
     def test_unsupported_source_is_rejected_explicitly(self):
-        for lang in ("ru", "fr"):
+        for lang in ("de", "fr"):
             with self.subTest(lang=lang):
                 with self.assertRaises(ValueError):
                     nlp.analyze(lang, "text")
@@ -64,11 +66,11 @@ class LanguageModuleTests(unittest.TestCase):
 import sys
 from app import nlp
 from app.providers import languages
-assert nlp.SUPPORTED == ("ja", "ko", "en")
+assert nlp.SUPPORTED == ("ja", "ko", "en", "ru")
 assert nlp.segment_sentences("Dr. Smith arrived.", "en")[0].text == "Dr. Smith arrived."
 assert nlp.segment_sentences("고양이.", "ko")[0].text == "고양이."
-for module in ("app.nlp.ja", "app.nlp.ko", "app.nlp.en", "app.nlp.en_grammar", "app.nlp.grammar_patterns",
-               "fugashi", "kiwipiepy", "spacy", "torch", "transformers", "sentence_transformers"):
+for module in ("app.nlp.ja", "app.nlp.ko", "app.nlp.en", "app.nlp.ru", "app.nlp.en_grammar", "app.nlp.grammar_patterns",
+               "fugashi", "kiwipiepy", "spacy", "pymorphy3", "torch", "transformers", "sentence_transformers"):
     assert module not in sys.modules, module
 """
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)

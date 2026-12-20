@@ -20,6 +20,8 @@ const baseOut = {source:'madlad',level:'N5',notes:[],tip:'',explained:false,word
 const korean = para(0,[w('손을'),x(' '),w('들었다'),x('.')]);
 const english = para(0,[{...w('Dr.'),r:'',ro:''},x(' '),{...w('Smith'),r:'',ro:''},x(' '),{...w('arrived','arrive'),r:'',ro:''},x('. '),{...w('He'),r:'',ro:''},x(' '),{...w('left','leave'),r:'',ro:''},x('.')]);
 english.sentences = [{index:0,start:0,end:18,text:'Dr. Smith arrived.'},{index:1,start:19,end:27,text:'He left.'}];
+const russian = para(0,[{...w('г'),r:'',ro:''},x('. '),{...w('Москва','москва'),r:'',ro:''},x('. '),{...w('Дети','ребёнок'),r:'',ro:''},x(' '),{...w('читали','читать'),r:'',ro:'',pl:'глагол'},x(' '),{...w('книгу','книга'),r:'',ro:''},x('.')]);
+russian.sentences = [{index:0,start:0,end:10,text:'г. Москва.'},{index:1,start:11,end:29,text:'Дети читали книгу.'}];
 const book = {id:1,title:'Проверка контекстного Reader',lang:'ja',visibility:'private',status:'ready',error:null,paragraphs_count:4,is_owner:false,created_at:'2026-12-17'};
 const card = {kind:'word',source:'dict',trust:'dictionary',title:'手',lemma:'手',reading:'て',romanization:'te',pos:'существительное',translation:'рука',level:'N5',grammar:null,name:null,entries:[{headword:'手',reading:'て',en:['hand; arm'],ru:['рука'],level:'N5'}],parts:[],kanji:[],notice:null};
 function segments(targetLang) {
@@ -79,22 +81,27 @@ function makeResult(b, reason=null) {
   if(path==='/api/books/2/paragraphs')return send([korean]);
   if(path==='/api/books/3')return send({...book,id:3,lang:'en',title:'Английская книга',paragraphs_count:1});
   if(path==='/api/books/3/paragraphs')return send([english]);
+  if(path==='/api/books/4')return send({...book,id:4,lang:'ru',title:'Русская книга',paragraphs_count:1});
+  if(path==='/api/books/4/paragraphs')return send([russian]);
   if(path==='/api/vocab/lemmas')return send([]);
   if(path==='/api/lookup') {
     const b=req.postDataJSON();calls.lookup.push(b);
     if(b.lang==='en')return send({...card,source:'mt:madlad',trust:'auto',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'имя собственное',translation:'Смит',level:null,entries:[],notice:'Автоперевод одиночного слова может быть неточным.'});
+    if(b.lang==='ru')return send({...card,source:'mt:madlad',trust:'auto',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'глагол',translation:'read',translation_lang:'en',level:null,entries:[],parts:[{form:b.token.s,label:'глагол, прошедшее время',kb:null}],notice:'Морфологический разбор по словарю.'});
     return send(card)
   }
   if(path==='/api/vocab'&&req.method()==='POST'){calls.vocab.push(req.postDataJSON());return send({id:1,...req.postDataJSON()})}
   if(path==='/api/translate'){
     const b=req.postDataJSON();calls.translate.push(b);
-    assert.ok((b.lang==='en'?['ru','ja']:['ru','en']).includes(b.target_lang));
+    assert.ok((b.lang==='ru'?['en','ja','ko']:b.lang==='en'?['ru','ja']:['ru','en']).includes(b.target_lang));
     const en=b.target_lang==='en', h=en?handEn:handRu, m=en?methodEn:methodRu;
     const out={...baseOut,source_lang:b.lang,target_lang:badTarget?(en?'ru':'en'):b.target_lang};
     badTarget=false;
     if(waitTranslation){waitTranslation=false;await new Promise(r=>releaseTranslation=r)}
     if(b.lang==='en')return send({...out,translation:b.target_lang==='ja'?'スミス博士が到着した。':'Доктор Смит прибыл.',level:null,alignment:null,
       grammar_patterns:[{id:'en_past_simple',pattern:'Past Simple',surface:'arrived',start:10,end:17,meaning:'Форма прошедшего времени. Простая форма.',status:'candidate'}]});
+    if(b.lang==='ru')return send({...out,translation:{en:'The children were reading a book.',ja:'子供たちは本を読んでいた。',ko:'아이들은 책을 읽고 있었다.'}[b.target_lang],level:null,alignment:null,
+      words:[{surface:'читали',lemma:'читать',reading:'',romanization:'',pos:'глагол',parts:[{form:'читали',label:'глагол, прошедшее время'}],level:null}]});
     if(b.text===korean.text)return send({...out,translation:h,alignment:null});
     if(b.text==='問題を解決する')return send({...out,translation:en?'Solve the problem.':'Решить проблему.',alignment:null});
     if(b.text===rain)return send({...out,translation:en?'It was raining.':rainRu,
@@ -420,7 +427,34 @@ function makeResult(b, reason=null) {
   await translationCard.getByText('Past Simple',{exact:true}).waitFor();
   assert.equal(calls.translate.length,grammarRequestCount);
   console.log('PASS English grammar name and toggle without extra translation requests');
+  await page.goto(new URL('/books/4',url).href);
+  await page.getByRole('heading',{name:'Русская книга'}).waitFor();
+  assert.deepEqual(await language.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['en','ja','ko']);
+  assert.equal(await language.inputValue(),'en');
+  await page.locator('[data-pi="0"][data-ti="6"]').click();
+  await btn().waitFor();
+  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await page.getByText('The children were reading a book.',{exact:true}).waitFor();
+  await assertCard('Предложение','Дети читали книгу.');
+  assert.equal(calls.lookup.at(-1).context,'Дети читали книгу.');
+  await page.getByText('Английское значение слова',{exact:true}).waitFor();
+  const contextCount=calls.context.length;
+  for(const [code,txt] of [['ja','子供たちは本を読んでいた。'],['ko','아이들은 책을 읽고 있었다.'],['en','The children were reading a book.']]){
+    await language.selectOption(code);
+    await page.getByText(txt,{exact:true}).waitFor();
+    await assertCard('Предложение','Дети читали книгу.');
+    assert.equal(calls.translate.at(-1).target_lang,code);
+    assert.equal(await page.getByText('read',{exact:true}).count(),1);
+    if(code==='en')await btn().waitFor();else assert.equal(await btn().count(),0);
+  }
+  assert.equal(calls.context.length,contextCount);
+  await page.getByRole('button',{name:'Сохранить в словарь'}).click();
+  await page.getByRole('button',{name:'В словаре'}).waitFor();
+  assert.equal(calls.vocab.at(-1).lang,'ru');
+  assert.equal(calls.vocab.at(-1).word,'читать');
+  assert.equal(calls.vocab.at(-1).translation,'read');
+  console.log('PASS Russian source, stable English word card, EN/JA/KO switching');
   assert.deepEqual(errors,[]);
-  console.log('ALL 19 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 20 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

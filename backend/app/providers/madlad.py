@@ -5,7 +5,7 @@ import threading
 from ..config import settings
 from ..nlp import get_source_module, textcheck
 from .context_input import contextual_spans
-from .languages import madlad_input, validate_pair
+from .languages import default_target, madlad_input, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
 
 log = logging.getLogger(__name__)
@@ -124,8 +124,10 @@ class MadladTranslator:
                 pairs = ((s, self._sentence(s.text, target_lang=target_lang)) for s in legacy_spans(text, lang))
             return assemble(text, lang, target_lang, self.name, settings.madlad_model, pairs)
 
-    def translate_word(self, word: str, lang: str, context: str | None = None) -> str:
-        validate_pair(lang, "ru")
+    def translate_word(self, word: str, lang: str, context: str | None = None,
+                       *, target_lang: str | None = None) -> str:
+        target = default_target(lang) if target_lang is None else target_lang
+        validate_pair(lang, target)
         with self._lock:
             self._load()
-            return self._sentence(word)
+            return self._sentence(word) if target == "ru" else self._sentence(word, target_lang=target)
