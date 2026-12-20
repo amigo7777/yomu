@@ -53,6 +53,11 @@ def _analyze_en(text: str) -> list[dict]:
     return analyze(text)
 
 
+def _grammar_en(tokens: list[dict]) -> list[dict]:
+    from .en_grammar import recognize
+    return recognize(tokens)
+
+
 def _grammar_ja(tokens: list[dict]) -> list[dict]:
     from .grammar_patterns import recognize
     return recognize(tokens)
@@ -74,7 +79,8 @@ LANGUAGE_MODULES: Mapping[str, LanguageModule] = MappingProxyType({
     "ru": LanguageModule("ru", segment_russian_sentences),
     "en": LanguageModule("en", segment_english_sentences, SourceFeatures(
         analyze=_analyze_en,
-        cache_suffix=":en-nlp-v1",
+        grammar=_grammar_en,
+        cache_suffix=":en-nlp-v2:grammar-v1",
         txt_encodings=("utf-8-sig", "cp1252"),
     )),
 })

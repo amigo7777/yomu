@@ -271,6 +271,7 @@ function TranslationCard(props: {
                     {tr.grammar_patterns.map((g, i) => (
                       <li key={i}>
                         <b lang={lang}>{g.surface}</b>
+                        {lang === "en" && <div lang="en" className="small">{g.pattern}</div>}
                         <div>{g.meaning}</div>
                       </li>
                     ))}
