@@ -272,3 +272,21 @@ test("Russian source uses server ranges, defaults to English context, and reject
   }
   assert.equal(makeContextInput(req,q,selection,"ru",translation("test","en","ja")),null);
 });
+
+test("word meanings page validates pair, index, complete count and exact word identity", async () => {
+  const source = await readFile(new URL("../src/wordMeanings.ts", import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, { compilerOptions: {module: ts.ModuleKind.ESNext} });
+  const {validMeaningsPage} = await import("data:text/javascript;base64,"+Buffer.from(outputText).toString("base64"));
+  const words = Array.from({length: 34}, (_, i) => ({surface:"手"+i, lemma:"手"}));
+  const result = {source_lang:"ja",target_lang:"en",offset:0,total:34,next_offset:32,
+    words:words.slice(0,32).map((w,index)=>({...w,index,text:"hand",lang:"en",kind:"dictionary",source:"dictionary"}))};
+  assert.equal(validMeaningsPage(result,words,"ja","en",0),true);
+  assert.equal(validMeaningsPage(result,words,"ja","ru",0),false);
+  assert.equal(validMeaningsPage({...result,total:35},words,"ja","en",0),false);
+  assert.equal(validMeaningsPage({...result,next_offset:0},words,"ja","en",0),false);
+  assert.equal(validMeaningsPage({...result,words:result.words.slice(1)},words,"ja","en",0),false);
+  assert.equal(validMeaningsPage({...result,words:[{...result.words[0],surface:"無関係"},...result.words.slice(1)]},words,"ja","en",0),false);
+  assert.equal(validMeaningsPage({...result,words:[{...result.words[0],lang:"ru"},...result.words.slice(1)]},words,"ja","en",0),false);
+  const tail={...result,offset:32,next_offset:null,words:words.slice(32).map((w,i)=>({...w,index:32+i,text:null,lang:null,kind:"unavailable",source:null}))};
+  assert.equal(validMeaningsPage(tail,words,"ja","en",32),true);
+});

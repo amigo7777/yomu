@@ -7,6 +7,7 @@ from ..nlp import get_source_module, textcheck
 from .context_input import contextual_spans
 from .languages import default_target, madlad_input, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
+from .word_batch import clean_batch, validate_words
 
 log = logging.getLogger(__name__)
 
@@ -131,3 +132,18 @@ class MadladTranslator:
         with self._lock:
             self._load()
             return self._sentence(word) if target == "ru" else self._sentence(word, target_lang=target)
+
+    def translate_word_batch(self, words: list[str], lang: str, *, target_lang: str) -> tuple[str, list[str | None]]:
+        validate_pair(lang, target_lang)
+        validate_words(words)
+        import torch
+        with self._lock:
+            self._load()
+            inputs = self._tok([madlad_input(w, target_lang) for w in words],
+                               padding=True, truncation=False, return_tensors="pt").to(self._device)
+            if inputs["input_ids"].shape[1] > 160:
+                raise ValueError("Word batch exceeds token budget")
+            with torch.no_grad():
+                output = self._model.generate(**inputs, max_new_tokens=32, num_beams=1)
+            texts = self._tok.batch_decode(output, skip_special_tokens=True)
+            return self.name, clean_batch(words, texts, target_lang)

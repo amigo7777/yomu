@@ -70,7 +70,8 @@ function makeResult(b, reason=null) {
  if(screenshots) fs.mkdirSync(screenshots,{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:850}});
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
- const calls={context:[],translate:[],lookup:[],vocab:[]};
+ const calls={context:[],translate:[],lookup:[],vocab:[],meanings:[]};
+ let failMeanings=false, waitMeanings=false, releaseMeanings=null;
  let nextReason=null, delayResolve=null, waitNext=false;
  let waitTranslation=false, releaseTranslation=null, badTarget=false;
  await page.addInitScript(()=>localStorage.setItem('token','mock'));
@@ -119,6 +120,14 @@ function makeResult(b, reason=null) {
     if(b.text===hand+method)return send({...out,translation:h+' '+m,alignment:segments(b.target_lang)});
     const t=b.text.includes('問題')?m:b.text.includes('合わせた')?(en?'He clasped his hands.':'Он сложил руки.'):b.text.startsWith('🐈')?'🐈 '+h:h;
     return send({...out,translation:t,alignment:null});
+  }
+  if(path==='/api/lookup/meanings'){
+    const b=req.postDataJSON();calls.meanings.push(b);
+    if(waitMeanings){waitMeanings=false;await new Promise(r=>releaseMeanings=r)}
+    if(failMeanings&&b.target_lang==='en')return route.fulfill({status:503,body:'optional unavailable'})
+    const word=b.lang==='ru'?{surface:'читали',lemma:'читать',text:{en:'were reading',ja:'読んでいた',ko:'읽고 있었다'}[b.target_lang]}:
+      {surface:'降っていた',lemma:'降る',text:b.target_lang==='en'?'was raining':'шёл'};
+    return send({source_lang:b.lang,target_lang:b.target_lang,total:1,offset:0,next_offset:null,words:[{...word,index:0,lang:b.target_lang,kind:'auto',source:'madlad'}]});
   }
   if(path==='/api/lookup/context'){
     const b=req.postDataJSON();calls.context.push(b);
@@ -477,7 +486,39 @@ function makeResult(b, reason=null) {
     assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).count(),0);
   }
   console.log('PASS English articles show grammar rather than automatic translation');
+  await page.goto(new URL('/books/4',url).href);
+  await page.getByRole('heading',{name:'Русская книга'}).waitFor();
+  await page.locator('[data-pi="0"][data-ti="6"]').click();
+  await btn().waitFor();
+  await toggle.uncheck();
+  const meaningsBefore=calls.meanings.length;
+  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await translationCard.getByText('The children were reading a book.',{exact:true}).waitFor();
+  assert.equal(calls.meanings.length,meaningsBefore);
+  await toggle.check();
+  await translationCard.getByText('were reading',{exact:true}).waitFor();
+  assert.equal(calls.meanings.at(-1).target_lang,'en');
+  waitMeanings=true;
+  await language.selectOption('ja');
+  await translationCard.getByText('子供たちは本を読んでいた。',{exact:true}).waitFor();
+  for(let i=0;i<100&&!releaseMeanings;i++) await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseMeanings);
+  await language.selectOption('ko');
+  await translationCard.getByText('읽고 있었다',{exact:true}).waitFor();
+  releaseMeanings();
+  await new Promise(r=>setTimeout(r,100));
+  assert.equal(await translationCard.getByText('読んでいた',{exact:true}).count(),0);
+  assert.equal(await translationCard.getByText('were reading',{exact:true}).count(),0);
+  console.log('PASS meaning requests only when grammar shown, target language change rejects delayed old gloss');
+  failMeanings=true;
+  await language.selectOption('en');
+  await translationCard.getByText('The children were reading a book.',{exact:true}).waitFor();
+  await translationCard.getByText('Значения слов недоступны. Морфологический разбор сохранён.',{exact:true}).waitFor();
+  failMeanings=false;
+  await translationCard.getByRole('button',{name:'Повторить загрузку значений'}).click();
+  await translationCard.getByText('were reading',{exact:true}).waitFor();
+  console.log('PASS independent gloss failure and retry without translation loss');
   assert.deepEqual(errors,[]);
-  console.log('ALL 22 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 24 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

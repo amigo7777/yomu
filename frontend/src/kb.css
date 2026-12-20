@@ -18,3 +18,11 @@
 .part-kb summary { font-weight: 400; color: var(--accent); }
 .part-kb p { margin: 0.3rem 0; }
 .owner-tools { margin-top: 0.4rem; }
+
+.word-meaning {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.word-meaning > div:first-child {
+  font-weight: 500;
+}

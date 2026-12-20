@@ -70,6 +70,19 @@ class FallbackTranslator:
         return self._call("translate_word", word, lang, context, target_lang=target)
 
 
+    def translate_word_batch(self, words: list[str], lang: str, *, target_lang: str) -> tuple[str, list[str | None]]:
+        validate_pair(lang, target_lang)
+        if not supports_local(self.primary.name, self.fallback.name):
+            raise ValueError("Word batches require local MADLAD/NLLB providers")
+        # Unlike the legacy word route, batch outcomes carry the actual
+        # provider. Do not overwrite the shared last-sentence provider name.
+        try:
+            return self.primary.translate_word_batch(words, lang, target_lang=target_lang)
+        except Exception as e:
+            log.warning("Optional word batch failed in %s (%s); trying %s", self.primary.name, e, self.fallback.name)
+            return self.fallback.translate_word_batch(words, lang, target_lang=target_lang)
+
+
 @lru_cache
 def get_translator():
     primary = _make(settings.translation_provider)

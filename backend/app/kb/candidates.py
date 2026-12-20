@@ -1,4 +1,4 @@
-"""Read-only database adapter for stage 5.4. Not used by the legacy card resolver."""
+"""Read-only database adapter for stage 5.4 and batched paragraph glosses."""
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,22 +10,25 @@ from . import _is_function_pos, english_articles
 from .models import Enrichment
 
 
+def lexical_token(lang: str, token: dict) -> bool:
+    return not (token.get("t", "w") != "w" or token.get("n")
+                or _is_function_pos(lang, str(token.get("p") or ""))
+                or (lang == "en" and english_articles.article(token.get("s"), token.get("l"), token.get("p"))))
+
+
 class DictionaryCandidateGenerator:
     def __init__(self, db: Session):
         self.db = db
 
     def generate(self, lang: str, token: dict) -> list[DictionaryCandidate]:
-        # Grammar and proper names have specialized handlers; do not mix them
-        # with lexical glosses. Old word tokens without "t" remain supported.
-        if token.get("t", "w") != "w" or token.get("n") or _is_function_pos(lang, str(token.get("p") or "")):
-            return []
-        if lang == "en" and english_articles.article(token.get("s"), token.get("l"), token.get("p")):
-            return []
-        heads = list(lookup_forms(token))
+        return self.generate_many(lang, [token])[0]
+
+    def generate_many(self, lang: str, tokens: list[dict]) -> list[list[DictionaryCandidate]]:
+        """Two indexed reads for a bounded page, then reuse the existing pure generator."""
+        eligible = [lexical_token(lang, token) for token in tokens]
+        heads = list(dict.fromkeys(head for token, ok in zip(tokens, eligible) if ok for head in lookup_forms(token)))
         if not heads:
-            return []
-        # The existing (lang, headword) index supports this exact lookup.
-        # Unlike the card view, there is no six-row cut before reading comparison.
+            return [[] for _ in tokens]
         rows = self.db.scalars(select(DictEntry).where(
             DictEntry.lang == lang, DictEntry.headword.in_(heads),
         ).order_by(DictEntry.id)).all()
@@ -43,4 +46,4 @@ class DictionaryCandidateGenerator:
                           {"ru": row.ru or []}, status=row.status, confidence=row.confidence)
             for row in enrichments
         )
-        return build_candidates(lang, token, records)
+        return [build_candidates(lang, token, records) if ok else [] for token, ok in zip(tokens, eligible)]
