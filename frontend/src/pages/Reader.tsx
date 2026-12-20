@@ -150,8 +150,11 @@ function WordCard(props: {
 
       {card?.kind === "word" && (
         <div className="meaning">
-          {card.translation && <div className="ru">{card.translation}</div>}
-          {card.entries.some((e) => e.en.length > 0) && (
+          {card.translation && <>
+            {lang === "ru" && <div className="muted small">Английское значение слова</div>}
+            <div className="ru" lang={lang === "ru" ? "en" : "ru"}>{card.translation}</div>
+          </>}
+          {lang !== "ru" && card.entries.some((e) => e.en.length > 0) && (
             <div className="muted small">
               {card.entries.flatMap((e) => e.en).slice(0, 4).join("; ")}
             </div>
@@ -291,7 +294,7 @@ function TranslationCard(props: {
                         {w.level && <span className="badge">{w.level}</span>}
                       </div>
                       <div className="muted small">{w.pos}{w.lemma !== w.surface && <> · от <span lang={lang}>{w.lemma}</span></>}</div>
-                      {(w.parts.length > 1 || (lang === "en" && w.parts.some(p => p.label !== w.pos))) && (
+                      {(w.parts.length > 1 || ((lang === "en" || lang === "ru") && w.parts.some(p => p.label !== w.pos))) && (
                         <ul className="parts">
                           {w.parts.map((p, j) => (
                             <li key={j}><b lang={lang}>{p.form}</b> — {p.label}</li>
@@ -369,7 +372,7 @@ function ReaderBook({ id }: { id: string }) {
   }, [context]);
 
   useEffect(() => {
-    api.book(id!).then(setBook).catch((e) => setError(errMsg(e)));
+    api.book(id!).then(b => { setTargetLang(TARGET_LANGS[b.lang][0]); setBook(b); }).catch((e) => setError(errMsg(e)));
   }, [id]);
 
   useEffect(() => {
@@ -411,7 +414,7 @@ function ReaderBook({ id }: { id: string }) {
     setCard(null);
     setLookupErr("");
     api
-      .lookup(book.lang, t, book.lang === "en" ? cpSlice(sentenceAt(p, sel.ti, book.lang), 0, 500) : sentenceAt(p, sel.ti, book.lang))
+      .lookup(book.lang, t, (book.lang === "en" || book.lang === "ru") ? cpSlice(sentenceAt(p, sel.ti, book.lang), 0, 500) : sentenceAt(p, sel.ti, book.lang))
       .then((r) => !cancelled && setCard(r))
       .catch((e) => !cancelled && setLookupErr(errMsg(e)));
     return () => {
@@ -465,7 +468,7 @@ function ReaderBook({ id }: { id: string }) {
     const p = paras[sel.pi];
     const word = wordSelection(p, sel.pi, sel.ti);
     const next = word && sentenceRequest(p, word, book.lang, targetLang);
-    if (!next && book.lang === "en") {
+    if (!next && (book.lang === "en" || book.lang === "ru")) {
       setLookupErr("Не удалось определить границы предложения.");
       return;
     }
@@ -481,7 +484,7 @@ function ReaderBook({ id }: { id: string }) {
   }
 
   async function runContext(selection: SourceSelection) {
-    if (!book || targetLang === "ja" || contextRunning.current) return;
+    if (!book || (targetLang === "ja" || targetLang === "ko") || contextRunning.current) return;
     const p = paras[selection.pi];
     if (!p) return;
     const sentence = sentenceRequest(p, selection, book.lang, targetLang);
@@ -710,7 +713,7 @@ function ReaderBook({ id }: { id: string }) {
             Грамматический разбор
           </label>
         </div>
-        {targetLang === "ja" && hasPanel && <p className="muted small">Сопоставление слов и фраз с японским переводом пока недоступно.</p>}
+        {(targetLang === "ja" || targetLang === "ko") && hasPanel && <p className="muted small">Сопоставление слов и фраз с {targetLang === "ja" ? "японским" : "корейским"} переводом пока недоступно.</p>}
         {!hasPanel && <p className="muted hint">Нажмите на слово, чтобы увидеть чтение и перевод. Выделите фразу, чтобы перевести её целиком.</p>}
         {tok && sel && (
           <WordCard
@@ -722,7 +725,7 @@ function ReaderBook({ id }: { id: string }) {
             onSave={saveWord}
             onSentence={translateSentence}
             onParagraph={() => translateParagraph(sel.pi)}
-            onContext={word && targetLang !== "ja" ? () => void runContext(word) : null}
+            onContext={word && targetLang !== "ja" && targetLang !== "ko" ? () => void runContext(word) : null}
             contextBusy={contextBusy}
           />
         )}
@@ -755,7 +758,7 @@ function ReaderBook({ id }: { id: string }) {
           <button className="btn primary small" onMouseDown={(e) => e.preventDefault()} onClick={translateSelected}>
             Перевести
           </button>
-          {phrase && targetLang !== "ja" && <button className="btn ghost small" disabled={contextBusy} onMouseDown={(e) => e.preventDefault()}
+          {phrase && targetLang !== "ja" && targetLang !== "ko" && <button className="btn ghost small" disabled={contextBusy} onMouseDown={(e) => e.preventDefault()}
             onClick={() => void runContext(phrase)}>Сопоставить</button>}
         </div>
       )}

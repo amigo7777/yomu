@@ -85,9 +85,9 @@ function sentenceTokenBounds(tokens: Token[], ti: number, lang: Lang): [number, 
 }
 
 export function sentenceAt(p: Para, ti: number, lang: Lang): string {
-  if (lang === "en") {
+  if (lang === "en" || lang === "ru") {
     const selection = wordSelection(p, p.idx, ti);
-    return selection ? sentenceRequest(p, selection, lang, "ru")?.text ?? "" : "";
+    return selection ? sentenceRequest(p, selection, lang, lang === "ru" ? "en" : "ru")?.text ?? "" : "";
   }
   const tokens = p.tokens;
   const [a, b] = sentenceTokenBounds(tokens, ti, lang);
@@ -106,7 +106,7 @@ export function rangeRequest(p: Para, range: ParagraphRange, label: string, targ
 
 export function sentenceRequest(p: Para, selection: SourceSelection, lang: Lang, targetLang: TargetLang): TextRequest | null {
   if (!hasExactTokens(p) || !validRange(p.text, selection)) return null;
-  if (lang === "en") {
+  if (lang === "en" || lang === "ru") {
     // Use the server segmenter, not punctuation heuristics (Dr., U.S., etc.).
     if (!p.sentences?.length) return null;
     let previous = 0;
@@ -149,7 +149,7 @@ function usableAlignment(tr: TranslateOut, lang: Lang, targetLang: TargetLang) {
 
 export function makeContextInput(req: TextRequest, p: Para, sel: SourceSelection, lang: Lang, tr: TranslateOut): ContextLookupIn | null {
   const r = relativeSelection(req, p, sel);
-  if (req.targetLang === "ja" || !r || !translationMatchesLanguage(tr, lang, req.targetLang) || cpLength(req.text) > 1000 || r.end-r.start > 200 ||
+  if ((req.targetLang === "ja" || req.targetLang === "ko") || !r || !translationMatchesLanguage(tr, lang, req.targetLang) || cpLength(req.text) > 1000 || r.end-r.start > 200 ||
       !tr.translation.trim() || cpLength(tr.translation) > 4000) return null;
   return {
     lang, text: req.text, source_start: r.start, source_end: r.end,

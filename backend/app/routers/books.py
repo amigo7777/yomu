@@ -107,6 +107,9 @@ def paragraphs(
         return [{"idx": p.idx, "text": p.text,
                  "tokens": [correct_legacy_token(t) for t in p.tokens],
                  "sentences": [asdict(s) for s in nlp.segment_sentences(p.text, b.lang)]} for p in rows]
+    if b.lang == "ru":
+        return [{"idx": p.idx, "text": p.text, "tokens": p.tokens,
+                 "sentences": [asdict(s) for s in nlp.segment_sentences(p.text, b.lang)]} for p in rows]
     return [{"idx": p.idx, "text": p.text, "tokens": p.tokens} for p in rows]
 
 

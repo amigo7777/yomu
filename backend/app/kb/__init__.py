@@ -80,7 +80,7 @@ def _grammar_for_form(
 
 def _parts(db: Session, lang: str, tok: dict) -> list[dict]:
     morphs = tok.get("m") or []
-    if not morphs or (len(morphs) == 1 and (lang != "en" or morphs[0].get("d") == tok.get("pl"))):
+    if not morphs or (len(morphs) == 1 and (lang not in ("en", "ru") or morphs[0].get("d") == tok.get("pl"))):
         return []
     out = []
     for m in morphs:
@@ -169,8 +169,30 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
         "kind": "word", "source": None, "trust": "auto", "title": s, "lemma": lemma,
         "reading": tok.get("r") or None, "romanization": tok.get("ro") or None, "pos": tok.get("pl") or None,
         "translation": None, "level": None, "grammar": None, "name": None, "entries": [], "parts": [],
-        "kanji": _kanji(db, s), "notice": None,
+        "kanji": _kanji(db, s) if lang != "ru" else [], "notice": None,
     }
+
+    if lang == "ru":
+        # Russian-source cards use English glosses consistently with the
+        # personal vocabulary contract. Never return Russian glosses or
+        # Russian-only enrichment as a "translation" of Russian.
+        card["parts"] = _parts(db, lang, tok)
+        card["translation_lang"] = "en"
+        rows = db.scalars(select(DictEntry).where(
+            DictEntry.lang == lang, DictEntry.headword.in_(list(dict.fromkeys([lemma, s])))
+        ).order_by(DictEntry.id).limit(6)).all()
+        glosses = [g for row in rows for g in (row.glosses or {}).get("en", []) if isinstance(g, str) and g]
+        caution = "Морфологический разбор по словарю; для омонимов возможны другие варианты."
+        if glosses:
+            card.update(translation="; ".join(glosses[:3]), source="dictionary", trust="dictionary", notice=caution)
+            return card
+        try:
+            text, engine = mt(lemma, context)
+            card.update(translation=text, source=f"mt:{engine}", trust="auto",
+                        notice=f"Автоперевод одиночного слова может быть неточным. {caution}")
+        except Exception as e:  # noqa: BLE001
+            card["notice"] = f"Перевод не получен: {e}. {caution}"
+        return card
 
     # 1. Служебные слова: не переводим машиной, а объясняем по справочнику
     if _is_function_pos(lang, pos):

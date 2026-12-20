@@ -44,7 +44,7 @@ class FakeTokenizer:
     """Capture real provider preprocessing and target IDs, not language quality."""
 
     src_lang = None
-    ids = {"rus_Cyrl": 100, "eng_Latn": 200, "jpn_Jpan": 300}
+    ids = {"rus_Cyrl": 100, "eng_Latn": 200, "jpn_Jpan": 300, "kor_Hang": 400}
 
     def __init__(self):
         self.calls = []
@@ -172,11 +172,31 @@ class ProviderLanguageTests(unittest.TestCase):
             self.assertEqual(run.call_args_list[1].kwargs["target_lang"], "en")
             self.assertTrue(run.call_args_list[1].kwargs["strict"])
 
+    def test_russian_source_local_model_codes_and_word_target(self):
+        for cls in (MadladTranslator, NllbTranslator):
+            model = self.model(cls)
+            for target, code, target_id in (("en", "eng_Latn", 200), ("ja", "jpn_Jpan", 300), ("ko", "kor_Hang", 400)):
+                with self.subTest(provider=cls.name, target=target):
+                    model._tok.calls.clear()
+                    result = model.translate_detailed("Кошка спит. Собака бежит.", "ru", target_lang=target)
+                    self.assertEqual((result.source_lang, result.target_lang), ("ru", target))
+                    if cls is NllbTranslator:
+                        self.assertTrue(all(c[1] == "rus_Cyrl" for c in model._tok.calls))
+                        self.assertEqual(model._tok.target_codes[-1], code)
+                        self.assertEqual(model._model.generate.call_args.kwargs["forced_bos_token_id"], target_id)
+                    else:
+                        self.assertTrue(all(c[0].startswith(f"<2{target}> ") for c in model._tok.calls))
+            model.translate_word("кошка", "ru", None)
+            if cls is NllbTranslator:
+                self.assertEqual(model._tok.target_codes[-1], "eng_Latn")
+            else:
+                self.assertTrue(model._tok.calls[-1][0].startswith("<2en> "))
+
     def test_unsupported_pairs_fail_before_loading_model(self):
         for cls in (MadladTranslator, NllbTranslator):
             model = cls()
             with patch.object(model, "_load") as load:
-                for source, target in (("en", "en"), ("ko", "ja"), ("ja", "fr"), ("ru", "en"), ("ja", "ja")):
+                for source, target in (("en", "en"), ("ko", "ja"), ("ja", "fr"), ("ru", "ru"), ("ja", "ja"), ("ja", "ko"), ("en", "ko")):
                     with self.subTest(provider=cls.name, source=source, target=target):
                         with self.assertRaises(ValueError):
                             model.translate_detailed("text", source, target_lang=target)

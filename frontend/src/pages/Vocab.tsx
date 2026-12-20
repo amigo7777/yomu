@@ -25,7 +25,7 @@ export default function Vocab() {
     <main className="page">
       <h2>Мой словарь</h2>
       <div className="tabs" role="tablist">
-        {(["all", "ja", "ko", "en"] as const).map((f) => (
+        {(["all", "ja", "ko", "en", "ru"] as const).map((f) => (
           <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>
             {f === "all" ? "Все" : LANG_NAME[f]}
           </button>
@@ -43,7 +43,7 @@ export default function Vocab() {
               <div>
                 <span className="vocab-word" lang={v.lang}>{v.word}</span>
                 {v.reading && v.reading !== v.word && <span className="muted"> · {v.reading}</span>}
-                <div>{v.translation}</div>
+                <div lang={v.lang === "ru" ? "en" : "ru"}>{v.lang === "ru" && v.translation && <span className="muted small">EN: </span>}{v.translation}</div>
                 {v.context && <div className="muted small" lang={v.lang}>{v.context}</div>}
               </div>
               <button className="btn ghost small" onClick={() => remove(v.id)}>Убрать</button>

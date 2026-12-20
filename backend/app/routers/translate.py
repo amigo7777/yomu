@@ -60,7 +60,7 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
     def compute():
         tokens = nlp.analyze(body.lang, text)
         words = grammar.describe(tokens)
-        lv = word_levels(db, body.lang, [w["lemma"] for w in words])
+        lv = {} if body.lang == "ru" else word_levels(db, body.lang, [w["lemma"] for w in words])
         if body.lang == "en":
             lv = {lemma: normalized for lemma, level in lv.items()
                   if (normalized := levels.normalize("en", level)) is not None}

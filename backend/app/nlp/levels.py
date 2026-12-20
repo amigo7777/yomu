@@ -30,6 +30,8 @@ def rank(lang: str, level: str) -> int:
 
 
 def hardest(lang: str, levels: list[str]) -> str | None:
+    if lang == "ru":
+        return None  # no Russian source level dataset
     levels = [l for l in levels if l and (lang != "en" or l in CEFR)]
     return max(levels, key=lambda l: rank(lang, l)) if levels else None
 
