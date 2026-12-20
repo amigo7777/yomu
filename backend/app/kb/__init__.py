@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..models import DictEntry
 from ..nlp.jamo import norm_jamo
 from ..nlp.levels import normalize
-from . import translit
+from . import english_articles, korean_translit, translit
 from .models import Enrichment, GrammarItem, KanjiEntry, NameEntry
 
 _KANJI = re.compile(r"[\u3400-\u9fff々]")
@@ -194,6 +194,13 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
             card["notice"] = f"Перевод не получен: {e}. {caution}"
         return card
 
+    # An article is a grammatical determination rather than an isolated
+    # lexical meaning. Check the actual analyzer POS before any MT/cache.
+    article = english_articles.article(s, lemma, pos) if lang == "en" else None
+    if article is not None:
+        card.update(kind="grammar", source="rules", trust="curated", grammar=article)
+        return card
+
     # 1. Служебные слова: не переводим машиной, а объясняем по справочнику
     if _is_function_pos(lang, pos):
         row = _grammar_for_form(db, lang, s, lemma, pos)
@@ -209,10 +216,17 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
     if tok.get("n") and lang in ("ja", "ko"):
         if lang == "ja":
             return _name_card(db, card, tok, s)
+        # Korean tokens may include an attached case/topic particle.
+        # Transcribe the proper-name lemma rather than the whole inflected token.
+        sound, guessed = korean_translit.name_reading(lemma)
+        notice = ("Приблизительная передача произношения кириллицей; для имён возможны другие варианты."
+                  if sound and guessed else "Устоявшееся русское написание." if sound
+                  else "Кириллическое чтение не определено. Показана романизация, если она доступна.")
         card.update(
-            kind="name", source="rules", trust="auto",
-            name={"kinds": ["Имя собственное"], "translit": None, "alternatives": [], "guessed": False},
-            notice="Имя собственное не переводится. Показано чтение латиницей.",
+            kind="name", source="rules", trust="auto" if guessed else "curated",
+            translation=sound,
+            name={"kinds": ["Имя собственное"], "translit": sound, "alternatives": [], "guessed": guessed},
+            notice=notice,
         )
         return card
 
