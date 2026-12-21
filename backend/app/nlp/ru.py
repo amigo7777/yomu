@@ -42,7 +42,36 @@ def _morph():
     return MorphAnalyzer()
 
 
+def _features(tag) -> dict[str, str]:
+    return {key: str(value) for key, labels in _FEATURES.items()
+            if (value := getattr(tag, key)) in labels}
+
+
+def _alternatives(parses, best, features) -> list[dict]:
+    # Preserve case/number/gender ambiguity of the same dictionary lexeme.
+    # Also retain an equally ranked finite-verb reading (e.g. "читаем").
+    # The recognizer may use these only as tentative local evidence. Keep
+    # stored tokens small and never replace the displayed primary analysis.
+    out = []
+    seen = {(best.tag.POS, best.normal_form, tuple(features.items()))}
+    for parse in parses[1:]:
+        same_lexeme = parse.tag.POS == best.tag.POS and parse.normal_form == best.normal_form
+        tied_verb = parse.tag.POS == "VERB" and abs(parse.score - best.score) < 1e-8
+        if not (same_lexeme or tied_verb):
+            continue
+        values = _features(parse.tag)
+        key = (parse.tag.POS, parse.normal_form, tuple(values.items()))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"p": parse.tag.POS, "l": parse.normal_form, "features": values})
+        if len(out) == 7:
+            break
+    return out
+
+
 def _word(surface: str) -> dict:
+    features, alternatives = {}, []
     if surface[0].isdigit():
         pos, lemma, label, details = "NUMR", surface, "число", []
     elif not _CYRILLIC.fullmatch(surface):
@@ -56,12 +85,17 @@ def _word(surface: str) -> dict:
         tag = best.tag
         pos, lemma = tag.POS or "X", best.normal_form
         label = _POS.get(pos, "неопределённая часть речи")
-        details = [labels[value] for key, labels in _FEATURES.items()
-                   if (value := getattr(tag, key)) in labels]
+        features = _features(tag)
+        details = [_FEATURES[key][value] for key, value in features.items()]
+        alternatives = _alternatives(parses, best, features)
         if pos == "INFN":
             details.append("инфинитив")
+    morph = {"f": surface, "p": pos, "l": lemma, "d": ", ".join([label, *details]),
+             "features": features}
+    if alternatives:
+        morph["alternatives"] = alternatives
     return {"s": surface, "t": "w", "l": lemma, "r": "", "ro": "", "p": pos, "pl": label,
-            "m": [{"f": surface, "p": pos, "l": lemma, "d": ", ".join([label, *details])}]}
+            "m": [morph]}
 
 
 def analyze(text: str) -> list[dict]:

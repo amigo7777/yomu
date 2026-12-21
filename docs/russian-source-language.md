@@ -43,8 +43,8 @@ directions and version the Russian analyzer independently.
   No Russian-English dictionary dataset is bundled in this change.
 - Contextual lookup uses the existing lexical/semantic/span pipeline
   for single-sentence RU → EN. Japanese and Korean target span matchers
-  are not enabled. Russian CEFR, dedicated grammar recognition and
-  automatic multi-sentence alignment are deliberately deferred.
+  are not enabled. Russian CEFR and automatic multi-sentence alignment are deliberately deferred.
+  Stage 6.8 adds [Russian grammar recognition](russian-grammar.md).
 
 ## Verification
 

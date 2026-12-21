@@ -44,7 +44,7 @@ class LanguageModuleTests(unittest.TestCase):
         self.assertFalse(nlp.get_source_module("en").contextual_translation)
         self.assertIsNotNone(nlp.get_source_module("en").grammar)
         self.assertFalse(nlp.get_source_module("ru").contextual_translation)
-        self.assertIsNone(nlp.get_source_module("ru").grammar)
+        self.assertIsNotNone(nlp.get_source_module("ru").grammar)
 
     def test_unsupported_source_is_rejected_explicitly(self):
         for lang in ("de", "fr"):
@@ -69,7 +69,7 @@ from app.providers import languages
 assert nlp.SUPPORTED == ("ja", "ko", "en", "ru")
 assert nlp.segment_sentences("Dr. Smith arrived.", "en")[0].text == "Dr. Smith arrived."
 assert nlp.segment_sentences("고양이.", "ko")[0].text == "고양이."
-for module in ("app.nlp.ja", "app.nlp.ko", "app.nlp.en", "app.nlp.ru", "app.nlp.en_grammar", "app.nlp.grammar_patterns",
+for module in ("app.nlp.ja", "app.nlp.ko", "app.nlp.en", "app.nlp.ru", "app.nlp.ru_grammar", "app.nlp.en_grammar", "app.nlp.grammar_patterns",
                "fugashi", "kiwipiepy", "spacy", "pymorphy3", "torch", "transformers", "sentence_transformers"):
     assert module not in sys.modules, module
 """

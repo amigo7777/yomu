@@ -68,6 +68,11 @@ def _grammar_ja(tokens: list[dict]) -> list[dict]:
     return recognize(tokens)
 
 
+def _grammar_ru(tokens: list[dict]) -> list[dict]:
+    from .ru_grammar import recognize
+    return recognize(tokens)
+
+
 LANGUAGE_MODULES: Mapping[str, LanguageModule] = MappingProxyType({
     "ja": LanguageModule("ja", segment_japanese_sentences, SourceFeatures(
         analyze=_analyze_ja,
@@ -89,7 +94,8 @@ LANGUAGE_MODULES: Mapping[str, LanguageModule] = MappingProxyType({
     )),
     "ru": LanguageModule("ru", segment_russian_sentences, SourceFeatures(
         analyze=_analyze_ru,
-        cache_suffix=":ru-nlp-v1",
+        grammar=_grammar_ru,
+        cache_suffix=":ru-nlp-v2:grammar-v1",
         txt_encodings=("utf-8-sig", "cp1251"),
     )),
 })

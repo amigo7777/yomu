@@ -78,10 +78,13 @@ class RussianSourceTests(unittest.TestCase):
                 self.assertFalse(val["explained"])
                 self.assertIsNone(val["alignment"])
                 self.assertIsNone(val["level"])
-                self.assertNotIn("grammar_patterns", val)
+                self.assertEqual(val["grammar_offset_encoding"], "unicode_codepoint")
+                self.assertTrue(any(g["id"] == "ru_subject_verb_agreement" and g["surface"] == "Дети читали"
+                                    for g in val["grammar_patterns"]))
+                self.assertTrue(all(text[g["start"]:g["end"]] == g["surface"] for g in val["grammar_patterns"]))
                 self.assertIn("читать", [w["lemma"] for w in val["words"]])
                 key = db.merge.call_args.args[0].key
-                self.assertEqual(key, hashlib.sha256((translation_cache_key(text, "ru", False, target) + ":ru-nlp-v1").encode()).hexdigest())
+                self.assertEqual(key, hashlib.sha256((translation_cache_key(text, "ru", False, target) + ":ru-nlp-v2:grammar-v1").encode()).hexdigest())
                 keys.add(key)
             self.assertEqual(len(keys), 3)
             translate.get_explainer.assert_not_called()
