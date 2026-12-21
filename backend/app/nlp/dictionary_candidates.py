@@ -1,7 +1,7 @@
 """Generate lexical gloss candidates; do not choose a meaning or translate text.
 
-The existing database stores gloss groups, not aligned multilingual senses.
-Keep each language and its provenance separate.
+Native records preserve explicit source senses, legacy records contain unaligned
+per-language gloss groups. Keep each language and its provenance separate.
 """
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -11,7 +11,7 @@ import unicodedata
 
 @dataclass(frozen=True)
 class LexicalRecord:
-    """One existing dictionary/enrichment row, independent of the database ORM."""
+    """One legacy row or native source-declared sense, independent of the ORM."""
 
     source: str
     entry_id: int
@@ -21,6 +21,15 @@ class LexicalRecord:
     level: str | None = None
     status: str | None = None
     confidence: str | None = None
+    dataset_key: str | None = None
+    dataset_version: str | None = None
+    external_id: str | None = None
+    sense_id: int | None = None
+    sense_position: int | None = None
+    sense_pos: str | None = None
+    # Native records contain one source-declared sense. Legacy records never
+    # have a sense_id and their per-language indices are not aligned.
+    gloss_ids: Mapping[str, tuple[int, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +41,13 @@ class CandidateOrigin:
     level: str | None
     status: str | None
     confidence: str | None
+    dataset_key: str | None = None
+    dataset_version: str | None = None
+    external_id: str | None = None
+    sense_id: int | None = None
+    sense_position: int | None = None
+    sense_pos: str | None = None
+    gloss_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -107,7 +123,7 @@ def build_candidates(
             continue
         if row.source == "enrichment" and row.status not in ("auto", "reviewed"):
             continue
-        if row.source not in ("dictionary", "enrichment") or not isinstance(row.glosses, Mapping):
+        if row.source not in ("dictionary", "enrichment", "lexicon") or not isinstance(row.glosses, Mapping):
             continue
         reading = _reading_key(lang, row.reading)
         for gloss_lang, glosses in row.glosses.items():
@@ -119,7 +135,10 @@ def build_candidates(
                 gloss = value.strip()
                 key = (row.headword, reading, gloss_lang, gloss)
                 origin = CandidateOrigin(row.source, row.entry_id, index, row.reading,
-                                         row.level, row.status, row.confidence)
+                                         row.level, row.status, row.confidence,
+                                         row.dataset_key, row.dataset_version, row.external_id,
+                                         row.sense_id, row.sense_position, row.sense_pos,
+                                         (row.gloss_ids or {}).get(gloss_lang, ()))
                 origins = grouped.setdefault(key, [])
                 if origin not in origins:
                     origins.append(origin)
@@ -129,7 +148,7 @@ def build_candidates(
         candidates.append(DictionaryCandidate(
             lang, headword, reading, gloss_lang, gloss, forms[headword],
             _reading_match(lang, token, forms[headword], reading),
-            tuple(sorted(origins, key=lambda origin: (origin.source, origin.entry_id, origin.gloss_index))),
+            tuple(sorted(origins, key=lambda origin: (origin.source, origin.entry_id, origin.sense_id or 0, origin.gloss_index))),
         ))
     # Deterministic lexical ordering, not a probability or a selected meaning.
     return sorted(candidates, key=lambda c: (

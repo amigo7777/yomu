@@ -45,6 +45,7 @@ class NameAndArticleTests(unittest.TestCase):
     def test_letter_a_is_not_article_when_not_determiner(self):
         db, mt = Mock(), Mock(return_value=("буква A","madlad"))
         db.scalars.return_value.all.return_value = []
+        db.execute.return_value.mappings.return_value.all.return_value = []
         tok = {"s":"A", "l":"a", "p":"NOUN", "pl":"существительное", "m":[]}
         card = kb.resolve(db, "en", tok, None, mt)
         self.assertEqual(card["kind"], "word")

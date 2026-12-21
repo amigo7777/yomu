@@ -26,6 +26,7 @@ class WordMeaningsTests(unittest.TestCase):
         self.db = Mock()
         self.db.execute.return_value.all.return_value = []
         self.db.scalars.return_value.all.return_value = []
+        self.db.execute.return_value.mappings.return_value.all.return_value = []
         self.config = patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb", jwt_secret="test-meaning-secret-"*4)
         self.config.start()
         self.addCleanup(self.config.stop)
@@ -63,6 +64,7 @@ class WordMeaningsTests(unittest.TestCase):
         with patch.object(service, "get_translator", return_value=translator):
             value = service.meanings(self.db,"ru","книга книгу книга.","en","A book.",None,0)
         self.assertEqual(self.db.scalars.call_count,2)
+        self.assertEqual(self.db.execute.call_count,2)  # one native read, one cache read
         translator.translate_word_batch.assert_called_once_with(["книга"],"ru",target_lang="en")
         self.assertEqual([(w["surface"],w["text"],w["source"]) for w in value["words"]],
                          [("книга","book","nllb"),("книгу","book","nllb"),("книга","book","nllb")])

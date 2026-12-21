@@ -95,6 +95,7 @@ class RussianSourceTests(unittest.TestCase):
         db = Mock()
         mt = Mock(return_value=("book", "madlad"))
         db.scalars.return_value.all.return_value = [Mock(glosses={"ru": ["книга"]})]
+        db.execute.return_value.mappings.return_value.all.return_value = []
         card = kb.resolve(db, "ru", token, None, mt)
         self.assertEqual((card["lemma"], card["translation"], card["translation_lang"]), ("книга", "book", "en"))
         self.assertEqual(card["trust"], "auto")
@@ -115,6 +116,7 @@ class RussianSourceTests(unittest.TestCase):
         token = nlp.analyze("ru", "книгу")[0]
         db = Mock()
         db.scalars.return_value.all.return_value = []
+        db.execute.return_value.mappings.return_value.all.return_value = []
         db.get.return_value = None
         translator = Mock()
         translator.name = "nllb"

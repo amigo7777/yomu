@@ -63,12 +63,12 @@ def _dictionary(candidates: list[DictionaryCandidate], target: str) -> tuple[str
     if any(c.reading_match == "match" for c in valid):
         valid = [c for c in valid if c.reading_match == "match"]
     def rank(c):
-        return (0 if any(o.source == "dictionary" or o.status == "reviewed" for o in c.origins) else 1,
+        return (0 if any(o.source in ("dictionary", "lexicon") or o.status == "reviewed" for o in c.origins) else 1,
                 c.form_match == "surface")
     valid.sort(key=rank)
     preferred = [c for c in valid if rank(c) == rank(valid[0])]
     text = "; ".join(list(dict.fromkeys(c.gloss for c in preferred))[:2])
-    source = "dictionary" if all(any(o.source == "dictionary" for o in c.origins) for c in preferred[:2]) else "enrichment"
+    source = "dictionary" if all(any(o.source in ("dictionary", "lexicon") for o in c.origins) for c in preferred[:2]) else "enrichment"
     return text, source
 
 
