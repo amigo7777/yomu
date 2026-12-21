@@ -6,6 +6,9 @@ export type Morph = {
   f: string; p: string; d: string; l?: string;
   // English analyzer only; head is an original Unicode code-point offset.
   tag?: string; dep?: string; head?: number;
+  // Russian analyzer only: structured dictionary morphology, not syntax.
+  features?: Record<string, string>;
+  alternatives?: { p: string; l: string; features: Record<string, string> }[];
 };
 export type Token = {
   s: string;

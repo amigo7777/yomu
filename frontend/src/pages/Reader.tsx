@@ -271,12 +271,12 @@ function TranslationCard(props: {
               {!!tr.grammar_patterns?.length && (
                 <>
                   <h3>Распознанные конструкции</h3>
-                  <p className="muted small">Предположительный разбор по правилам.</p>
+                  <p className="muted small">{lang === "ru" ? "Предположительный разбор по словарным формам. Связи между словами могут быть неоднозначны." : "Предположительный разбор по правилам."}</p>
                   <ul className="notes">
                     {tr.grammar_patterns.map((g, i) => (
                       <li key={i}>
                         <b lang={lang}>{g.surface}</b>
-                        {lang === "en" && <div lang="en" className="small">{g.pattern}</div>}
+                        {(lang === "en" || lang === "ru") && <div lang={lang} className="small">{g.pattern}</div>}
                         <div>{g.meaning}</div>
                       </li>
                     ))}

@@ -111,7 +111,8 @@ function makeResult(b, reason=null) {
     if(b.lang==='en')return send({...out,translation:b.target_lang==='ja'?'スミス博士が到着した。':'Доктор Смит прибыл.',level:null,alignment:null,
       grammar_patterns:[{id:'en_past_simple',pattern:'Past Simple',surface:'arrived',start:10,end:17,meaning:'Форма прошедшего времени. Простая форма.',status:'candidate'}]});
     if(b.lang==='ru')return send({...out,translation:{en:'The children were reading a book.',ja:'子供たちは本を読んでいた。',ko:'아이들은 책을 읽고 있었다.'}[b.target_lang],level:null,alignment:null,
-      words:[{surface:'читали',lemma:'читать',reading:'',romanization:'',pos:'глагол',parts:[{form:'читали',label:'глагол, прошедшее время'}],level:null}]});
+      words:[{surface:'читали',lemma:'читать',reading:'',romanization:'',pos:'глагол',parts:[{form:'читали',label:'глагол, прошедшее время'}],level:null}],
+      grammar_patterns:[{id:'ru_subject_verb_agreement',pattern:'Согласование подлежащего и сказуемого',surface:'Дети читали',start:0,end:11,meaning:'Возможное согласование подлежащего со сказуемым: множественное число.',status:'candidate'}]});
     if(b.text===korean.text)return send({...out,translation:h,alignment:null});
     if(b.text==='問題を解決する')return send({...out,translation:en?'Solve the problem.':'Решить проблему.',alignment:null});
     if(b.text===rain)return send({...out,translation:en?'It was raining.':rainRu,
@@ -472,6 +473,25 @@ function makeResult(b, reason=null) {
   assert.equal(calls.vocab.at(-1).word,'читать');
   assert.equal(calls.vocab.at(-1).translation,'read');
   console.log('PASS Russian source, stable English word card, EN/JA/KO switching');
+  await toggle.check();
+  const ruPattern = translationCard.getByText('Согласование подлежащего и сказуемого',{exact:true});
+  await ruPattern.waitFor();
+  assert.equal(await ruPattern.getAttribute('lang'),'ru');
+  await translationCard.getByText('Дети читали',{exact:true}).waitFor();
+  await translationCard.getByText('Возможное согласование подлежащего со сказуемым: множественное число.',{exact:true}).waitFor();
+  const russianGrammarRequests=calls.translate.length;
+  await toggle.uncheck();
+  assert.equal(await ruPattern.count(),0);
+  await toggle.check();
+  await ruPattern.waitFor();
+  assert.equal(calls.translate.length,russianGrammarRequests);
+  await language.selectOption('ja');
+  await translationCard.getByText('子供たちは本を読んでいた。',{exact:true}).waitFor();
+  await ruPattern.waitFor();
+  await language.selectOption('en');
+  await translationCard.getByText('The children were reading a book.',{exact:true}).waitFor();
+  await ruPattern.waitFor();
+  console.log('PASS Russian grammar label, exact surface, toggle and target switch');
   await page.goto(new URL('/books/5',url).href);
   await page.getByRole('heading',{name:'Корейское название'}).waitFor();
   await page.locator('[data-pi="0"][data-ti="0"]').click();
@@ -519,6 +539,6 @@ function makeResult(b, reason=null) {
   await translationCard.getByText('were reading',{exact:true}).waitFor();
   console.log('PASS independent gloss failure and retry without translation loss');
   assert.deepEqual(errors,[]);
-  console.log('ALL 24 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 25 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
