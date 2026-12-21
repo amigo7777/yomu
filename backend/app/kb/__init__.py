@@ -15,6 +15,7 @@ from ..nlp.jamo import norm_jamo
 from ..nlp.levels import normalize
 from . import english_articles, korean_translit, translit
 from .models import Enrichment, GrammarItem, KanjiEntry, NameEntry
+from .lexicon import native_card
 
 _KANJI = re.compile(r"[\u3400-\u9fff々]")
 _KATAKANA = re.compile(r"^[\u30a0-\u30ff]+$")
@@ -178,6 +179,13 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
         # Russian-only enrichment as a "translation" of Russian.
         card["parts"] = _parts(db, lang, tok)
         card["translation_lang"] = "en"
+        native = native_card(db, lang, tok, "en")
+        if native is not None:
+            card.update(native)
+            card["level"] = None  # there is no Russian proficiency scale yet
+            for entry in card["entries"]:
+                entry["level"] = None
+            return card
         rows = db.scalars(select(DictEntry).where(
             DictEntry.lang == lang, DictEntry.headword.in_(list(dict.fromkeys([lemma, s])))
         ).order_by(DictEntry.id).limit(6)).all()
@@ -230,7 +238,16 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
         )
         return card
 
-    # 3. Словарь
+    # 3. Словарь: native records first when they have a compatible gloss in
+    # the existing card language; otherwise keep the legacy fallback unchanged.
+    native = native_card(db, lang, tok, "ru")
+    if native is not None:
+        card.update(native)
+        if lang == "en":
+            card["level"] = normalize(lang, card["level"])
+            for entry in card["entries"]:
+                entry["level"] = normalize(lang, entry["level"])
+        return card
     heads = list(dict.fromkeys([lemma, s]))
     rows = db.scalars(
         select(DictEntry).where(DictEntry.lang == lang, DictEntry.headword.in_(heads))

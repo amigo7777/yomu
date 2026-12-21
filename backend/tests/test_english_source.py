@@ -51,6 +51,7 @@ class EnglishSourceTests(unittest.TestCase):
     def test_word_card_reports_morphology_without_invented_level(self):
         db = Mock()
         db.scalars.return_value.all.return_value = []
+        db.execute.return_value.mappings.return_value.all.return_value = []
         tok = next(t for t in nlp.analyze("en", "The children play.") if t["s"] == "children")
         mt = Mock(return_value=("ребёнок", "madlad"))
         card = kb.resolve(db, "en", tok, None, mt)

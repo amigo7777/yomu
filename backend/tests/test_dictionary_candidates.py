@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.kb.candidates import DictionaryCandidateGenerator
 from app.kb.models import Enrichment
+from app.kb.lexicon_models import DictionaryDataset, DictionaryLexeme, DictionarySense, DictionaryGloss
 from app.models import DictEntry
 from app.nlp.dictionary_candidates import LexicalRecord, build_candidates
 from app.nlp.ja import analyze
@@ -103,7 +104,7 @@ class CandidateDatabaseTests(unittest.TestCase):
         # copies of the schema use portable JSON instead of PostgreSQL JSONB.
         self.engine = create_engine("sqlite://")
         metadata = MetaData()
-        for model in (DictEntry, Enrichment):
+        for model in (DictEntry, Enrichment, DictionaryDataset, DictionaryLexeme, DictionarySense, DictionaryGloss):
             table = model.__table__.to_metadata(metadata)
             for column in table.columns:
                 if isinstance(column.type, JSONB):
@@ -149,3 +150,4 @@ class CandidateDatabaseTests(unittest.TestCase):
         ]:
             self.assertEqual(generator.generate(lang, token), [])
         db.scalars.assert_not_called()
+        db.execute.assert_not_called()

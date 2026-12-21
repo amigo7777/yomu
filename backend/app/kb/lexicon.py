@@ -1,0 +1,72 @@
+"""Read normalized lexical data without inferring cross-language sense links."""
+from collections import defaultdict
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..nlp.dictionary_candidates import LexicalRecord, build_candidates, lookup_forms
+from .lexicon_models import DictionaryDataset, DictionaryGloss, DictionaryLexeme, DictionarySense
+
+
+def native_records(db: Session, lang: str, heads: list[str]) -> list[LexicalRecord]:
+    """One indexed read, preserving dataset revision, sense and individual gloss IDs.
+
+    Semicolon-joined alternatives form one existing WSD candidate per sense and
+    gloss language. Joining across different senses/sources is never allowed.
+    """
+    if not heads:
+        return []
+    stmt = (select(DictionaryLexeme, DictionarySense, DictionaryGloss, DictionaryDataset)
+            .join(DictionaryDataset, DictionaryLexeme.dataset_id == DictionaryDataset.id)
+            .join(DictionarySense, DictionarySense.lexeme_id == DictionaryLexeme.id)
+            .join(DictionaryGloss, DictionaryGloss.sense_id == DictionarySense.id)
+            .where(DictionaryLexeme.lang == lang, DictionaryLexeme.headword.in_(heads),
+                   DictionaryDataset.enabled.is_(True))
+            .order_by(DictionaryLexeme.id, DictionarySense.position, DictionaryGloss.lang, DictionaryGloss.position))
+    groups = {}
+    for row in db.execute(stmt).mappings().all():
+        entry, sense, gloss, dataset = (row[cls] for cls in (
+            DictionaryLexeme, DictionarySense, DictionaryGloss, DictionaryDataset))
+        group = groups.setdefault(sense.id, (entry, sense, dataset, defaultdict(list), defaultdict(list)))
+        group[3][gloss.lang].append(gloss.text)
+        group[4][gloss.lang].append(gloss.id)
+    return [LexicalRecord(
+        "lexicon", entry.id, entry.headword, entry.reading,
+        {code: ["; ".join(texts)] for code, texts in meanings.items()}, level=entry.level,
+        dataset_key=dataset.key, dataset_version=dataset.version, external_id=entry.external_id,
+        sense_id=sense.id, sense_position=sense.position, sense_pos=sense.pos, gloss_ids={code: tuple(values) for code, values in ids.items()},
+    ) for entry, sense, dataset, meanings, ids in groups.values()]
+
+
+def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None:
+    """Use native lexical data for the current card language, or keep legacy path.
+
+    Never reinterpret a gloss in another language as a translation. Keep the
+    existing word-card shape; automatic language switching belongs to stage 7.6.
+    """
+    records = native_records(db, lang, list(lookup_forms(token)))
+    candidates = build_candidates(lang, token, records)
+    valid = [c for c in candidates if c.gloss_lang == target and c.reading_match != "mismatch"]
+    if not valid:
+        return None
+    if any(c.reading_match == "match" for c in valid):
+        valid = [c for c in valid if c.reading_match == "match"]
+    by_sense = {r.sense_id: r for r in records}
+    entries = []
+    seen = set()
+    for c in valid:
+        for origin in c.origins:
+            if origin.sense_id in seen:
+                continue
+            seen.add(origin.sense_id)
+            r = by_sense[origin.sense_id]
+            entries.append({"headword": r.headword, "reading": r.reading, "level": r.level,
+                            "en": r.glosses.get("en", []), "ru": r.glosses.get("ru", []),
+                            "glosses": dict(r.glosses), "sense_id": r.sense_id,
+                            "sense_position": r.sense_position, "sense_pos": r.sense_pos,
+                            "dataset_key": r.dataset_key, "dataset_version": r.dataset_version,
+                            "external_id": r.external_id})
+    return {"translation": "; ".join(dict.fromkeys(c.gloss for c in valid[:3])),
+            "translation_lang": target, "source": "dictionary", "trust": "dictionary",
+            "entries": entries[:6], "level": next((r["level"] for r in entries if r["level"]), None),
+            "notice": "Словарные значения; точное значение зависит от контекста."}

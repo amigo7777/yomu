@@ -8,6 +8,7 @@ from ..nlp.dictionary_candidates import (
 )
 from . import _is_function_pos, english_articles
 from .models import Enrichment
+from .lexicon import native_records
 
 
 def lexical_token(lang: str, token: dict) -> bool:
@@ -24,7 +25,7 @@ class DictionaryCandidateGenerator:
         return self.generate_many(lang, [token])[0]
 
     def generate_many(self, lang: str, tokens: list[dict]) -> list[list[DictionaryCandidate]]:
-        """Two indexed reads for a bounded page, then reuse the existing pure generator."""
+        """Three indexed reads for a bounded page (legacy, enrichment, normalized)."""
         eligible = [lexical_token(lang, token) for token in tokens]
         heads = list(dict.fromkeys(head for token, ok in zip(tokens, eligible) if ok for head in lookup_forms(token)))
         if not heads:
@@ -46,4 +47,5 @@ class DictionaryCandidateGenerator:
                           {"ru": row.ru or []}, status=row.status, confidence=row.confidence)
             for row in enrichments
         )
+        records.extend(native_records(self.db, lang, heads))
         return [build_candidates(lang, token, records) if ok else [] for token, ok in zip(tokens, eligible)]
