@@ -109,3 +109,21 @@ def lookup_meanings(body: WordMeaningsIn, db: Session = Depends(get_db), user: U
                         body.alignment.model_dump() if body.alignment else None, body.offset)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+
+
+class DictionarySourceOut(BaseModel):
+    key: str
+    version: str
+    title: str
+    source_url: str | None
+    license_name: str
+    license_url: str | None
+    attribution: str
+
+
+@router.get("/dictionary/sources", response_model=list[DictionarySourceOut])
+def dictionary_sources(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from sqlalchemy import select
+    from ..kb.lexicon_models import DictionaryDataset
+    return db.scalars(select(DictionaryDataset).where(DictionaryDataset.enabled.is_(True))
+                      .order_by(DictionaryDataset.key, DictionaryDataset.version)).all()

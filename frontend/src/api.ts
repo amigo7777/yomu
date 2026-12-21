@@ -148,6 +148,15 @@ export type KanjiView = {
   kun: string[];
   strokes: number | null;
 };
+export type DictionarySource = {
+  key: string;
+  version: string;
+  title: string;
+  source_url: string | null;
+  license_name: string;
+  license_url: string | null;
+  attribution: string;
+};
 export type LookupCard = {
   kind: "word" | "grammar" | "name";
   source: string | null;
@@ -167,7 +176,7 @@ export type LookupCard = {
     alternatives: { reading: string; translit: string }[];
     guessed: boolean;
   } | null;
-  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null }[];
+  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null; dataset_key?: string; dataset_version?: string }[];
   parts: { form: string; label: string; kb: GrammarView | null }[];
   kanji: KanjiView[];
   notice: string | null;
@@ -257,6 +266,7 @@ export const api = {
   paragraphs: (id: number, offset: number, limit: number) =>
     request<Para[]>(`/books/${id}/paragraphs?offset=${offset}&limit=${limit}`),
 
+  dictionarySources: () => request<DictionarySource[]>("/dictionary/sources"),
   lookup: (lang: Lang, token: Token, context: string) =>
     request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: context.slice(0, 400) }) }),
   translate: (lang: Lang, text: string, explain: boolean, targetLang: TargetLang = lang === "ru" ? "en" : "ru") =>

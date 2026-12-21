@@ -1,6 +1,6 @@
 import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, Book, errMsg, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
+import { api, Book, DictionarySource, errMsg, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
 import "../kb.css";
 import {
   ContextCache, cpLength, cpSlice, makeContextInput, phraseSelection, rangeRequest,
@@ -82,6 +82,33 @@ function GrammarBlock({ g, lang }: { g: GrammarView; lang: Lang }) {
   );
 }
 
+function DictionarySources() {
+  const [sources, setSources] = useState<DictionarySource[] | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const load = async () => {
+    if (loading || sources !== null) return;
+    setLoading(true);
+    setError("");
+    try { setSources(await api.dictionarySources()); }
+    catch (e) { setError(errMsg(e)); }
+    finally { setLoading(false); }
+  };
+  const safeLink = (url: string | null) => url && /^https?:\/\//i.test(url) ? url : undefined;
+  return <details className="small" onToggle={e => { if (e.currentTarget.open) void load(); }}>
+    <summary>Источники словарных данных</summary>
+    {loading && <p className="muted">Загрузка…</p>}
+    {error && <p className="error">{error} <button className="btn ghost small" onClick={() => void load()}>Повторить</button></p>}
+    {sources?.length === 0 && <p className="muted">Дополнительные словарные наборы не подключены.</p>}
+    {sources?.map(s => <div key={s.key + ":" + s.version} className="card">
+      <b>{s.title} ({s.version})</b>
+      <p>{safeLink(s.source_url) && <a href={safeLink(s.source_url)} target="_blank" rel="noreferrer">Исходный словарь</a>}</p>
+      <p>{safeLink(s.license_url) ? <a href={safeLink(s.license_url)} target="_blank" rel="noreferrer">{s.license_name}</a> : s.license_name}</p>
+      <p className="muted">{s.attribution}</p>
+    </div>)}
+  </details>;
+}
+
 function WordCard(props: {
   tok: Token;
   lang: Lang;
@@ -156,6 +183,15 @@ function WordCard(props: {
             {lang === "ru" && <div className="muted small">Английское значение слова</div>}
             <div className="ru" lang={lang === "ru" ? "en" : "ru"}>{card.translation}</div>
           </>}
+          {card.entries.some(e => e.dataset_key?.startsWith("wikdict-")) && (
+            <>
+              <div className="muted small">WikDict · <a href={"https://" + lang + ".wiktionary.org/wiki/" + encodeURIComponent(card.lemma)} target="_blank" rel="noreferrer">Wiktionary</a></div>
+              {card.entries.length > 1 && <details className="small">
+                <summary>Другие словарные значения</summary>
+                <ul>{card.entries.slice(1).map((e, i) => <li key={i}>{(lang === "ru" ? e.en : e.ru).join("; ")}</li>)}</ul>
+              </details>}
+            </>
+          )}
           {lang !== "ru" && card.entries.some((e) => e.en.length > 0) && (
             <div className="muted small">
               {card.entries.flatMap((e) => e.en).slice(0, 4).join("; ")}
@@ -693,6 +729,7 @@ function ReaderBook({ id }: { id: string }) {
             Грамматический разбор
           </label>
         </div>
+        <DictionarySources />
         {(targetLang === "ja" || targetLang === "ko") && hasPanel && <p className="muted small">Сопоставление слов и фраз с {targetLang === "ja" ? "японским" : "корейским"} переводом пока недоступно.</p>}
         {!hasPanel && <p className="muted hint">Нажмите на слово, чтобы увидеть чтение и перевод. Выделите фразу, чтобы перевести её целиком.</p>}
         {tok && sel && (

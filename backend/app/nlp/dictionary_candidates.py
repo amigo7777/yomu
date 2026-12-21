@@ -108,6 +108,44 @@ def _reading_match(lang: str, token: dict, form: str, candidate_reading: str | N
     return "match" if wanted & available else "mismatch"
 
 
+# WikDict TEI POS tags; do not apply this crosswalk to legacy datasets or
+# unknown analyzer/source tags. Russian morphology is still tentative.
+_WIKDICT_POS = {
+    "en": {
+        "NOUN": {"n"}, "PROPN": {"pn", "n"}, "VERB": {"v"},
+        "AUX": {"v"}, "ADJ": {"adj", "participleAdjective"}, "ADV": {"adv"},
+        "ADP": {"preposition", "postposition"}, "PRON": {"pronoun"},
+        "DET": {"determiner", "pronoun"}, "CCONJ": {"conjunction"}, "SCONJ": {"conjunction"},
+        "NUM": {"numeral"}, "PART": {"particle"}, "INTJ": {"interjection"},
+    },
+    "ru": {
+        "NOUN": {"n", "pn"}, "ADJF": {"adj", "participleAdjective"},
+        "ADJS": {"adj", "participleAdjective"}, "VERB": {"v"}, "INFN": {"v"},
+        "PRTF": {"v", "participle", "participleAdjective"},
+        "PRTS": {"v", "participle", "participleAdjective"}, "GRND": {"v", "participle"},
+        "ADVB": {"adv"}, "NPRO": {"pronoun"}, "PREP": {"preposition"},
+        "CONJ": {"conjunction"}, "PRCL": {"particle"}, "NUMR": {"numeral"}, "INTJ": {"interjection"},
+    },
+}
+_WIKDICT_TAGS = set().union(*(tags for mapping in _WIKDICT_POS.values() for tags in mapping.values()))
+
+
+def _compatible_pos(lang: str, token: dict, row: LexicalRecord) -> bool:
+    if row.dataset_key != "wikdict-" + ("en-ru" if lang == "en" else "ru-en"):
+        return True
+    mapping = _WIKDICT_POS.get(lang, {})
+    pos = token.get("p")
+    allowed = mapping.get(pos) if isinstance(pos, str) else None
+    return not allowed or row.sense_pos not in _WIKDICT_TAGS or row.sense_pos in allowed
+
+
+def wikdict_sense_order(candidate: DictionaryCandidate) -> tuple:
+    """Source order for display only, not a frequency or confidence score."""
+    return min(((o.entry_id, o.sense_position or 0) for o in candidate.origins
+                if o.dataset_key in ("wikdict-en-ru", "wikdict-ru-en")),
+               default=(float("inf"), float("inf")))
+
+
 def build_candidates(
     lang: str, token: dict, records: Iterable[LexicalRecord],
 ) -> list[DictionaryCandidate]:
@@ -119,7 +157,7 @@ def build_candidates(
     forms = lookup_forms(token)
     grouped: dict[tuple[str, str | None, str, str], list[CandidateOrigin]] = {}
     for row in records:
-        if row.headword not in forms:
+        if row.headword not in forms or not _compatible_pos(lang, token, row):
             continue
         if row.source == "enrichment" and row.status not in ("auto", "reviewed"):
             continue
