@@ -9,6 +9,7 @@ import {
   type ParagraphRange, type SourceSelection, type TextRequest,
 } from "../readerContext";
 import { ContextMatch, Highlight, type ContextState } from "./ContextMatch";
+import WordBreakdown from "./WordBreakdown";
 
 const PAGE = 30;
 type Sel = { pi: number; ti: number };
@@ -282,30 +283,8 @@ function TranslationCard(props: {
                   </ul>
                 </>
               )}
-              <details open>
-                <summary>Разбор по словам</summary>
-                <ul className="words">
-                  {tr.words.map((w, i) => (
-                    <li key={i}>
-                      <div>
-                        <b lang={lang}>{w.surface}</b>
-                        {(w.reading || w.romanization) && (
-                          <span className="muted"> · {lang === "ja" ? w.reading : w.romanization}</span>
-                        )}
-                        {w.level && <span className="badge">{w.level}</span>}
-                      </div>
-                      <div className="muted small">{w.pos}{w.lemma !== w.surface && <> · от <span lang={lang}>{w.lemma}</span></>}</div>
-                      {(w.parts.length > 1 || ((lang === "en" || lang === "ru") && w.parts.some(p => p.label !== w.pos))) && (
-                        <ul className="parts">
-                          {w.parts.map((p, j) => (
-                            <li key={j}><b lang={lang}>{p.form}</b> — {p.label}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </details>
+              <WordBreakdown key={JSON.stringify([lang, req.targetLang, req.text, tr.translation])}
+                req={req} lang={lang} tr={tr} />
             </>
           )}
         </>

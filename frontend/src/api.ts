@@ -71,6 +71,23 @@ export type TranslateOut = {
   grammar_patterns?: { id: string; pattern: string; surface: string; start: number; end: number; meaning: string; status: "candidate" }[];
   alignment?: SentenceAlignment | null;
 };
+export type WordMeaning = {
+  index: number;
+  surface: string;
+  lemma: string;
+  text: string | null;
+  lang: TargetLang | null;
+  kind: "grammar" | "name" | "context" | "dictionary" | "auto" | "unavailable";
+  source: string | null;
+};
+export type WordMeaningsIn = {
+  lang: Lang; target_lang: TargetLang; text: string; translation: string;
+  alignment: SentenceAlignment | null; offset: number;
+};
+export type WordMeaningsOut = {
+  source_lang: Lang; target_lang: TargetLang; offset: number; total: number;
+  next_offset: number | null; words: WordMeaning[];
+};
 export type ContextLookupIn = {
   lang: Lang;
   text: string;
@@ -241,6 +258,8 @@ export const api = {
     request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: context.slice(0, 400) }) }),
   translate: (lang: Lang, text: string, explain: boolean, targetLang: TargetLang = lang === "ru" ? "en" : "ru") =>
     request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain, target_lang: targetLang }) }),
+  wordMeanings: (body: WordMeaningsIn, signal?: AbortSignal) =>
+    request<WordMeaningsOut>("/lookup/meanings", { method: "POST", ...json(body), signal }),
   contextLookup: (body: ContextLookupIn) =>
     request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
 

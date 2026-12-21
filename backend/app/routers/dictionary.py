@@ -1,7 +1,8 @@
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, model_validator
 from sqlalchemy.orm import Session
 
 from .. import kb
@@ -9,10 +10,12 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import User
 from ..providers import get_translator
-from ..providers.languages import SourceLanguage, default_target, requires_local, supports_local
+from ..providers.languages import SourceLanguage, TargetLanguage, default_target, requires_local, supports_local, validate_pair
 from ..config import settings
 from .translate import cached
 from ..providers.cache_key import translation_cache_key
+from ..context_lookup_schemas import SentenceAlignmentIn
+from ..kb.word_meanings import meanings
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["dictionary"])
@@ -59,3 +62,50 @@ def lookup(body: LookupIn, db: Session = Depends(get_db), user: User = Depends(g
         return value["v"], translator.name
 
     return kb.resolve(db, body.lang, tok, body.context, mt)
+
+
+# This is a separate, optional read request: it never changes the translation
+# or its cache and never delays the /translate response itself.
+
+class WordMeaningsIn(BaseModel):
+    lang: SourceLanguage
+    target_lang: TargetLanguage
+    text: str = Field(min_length=1, max_length=3000)
+    translation: str = Field(min_length=1, max_length=12000)
+    alignment: SentenceAlignmentIn | None = None
+    offset: StrictInt = Field(default=0, ge=0, le=3000)
+
+    @model_validator(mode="after")
+    def check_pair(self):
+        validate_pair(self.lang, self.target_lang)
+        if not self.text.strip() or not self.translation.strip():
+            raise ValueError("Text and translation must not be blank")
+        return self
+
+
+class WordMeaningOut(BaseModel):
+    index: int
+    surface: str
+    lemma: str
+    text: str | None
+    lang: TargetLanguage | None
+    kind: Literal["grammar", "name", "context", "dictionary", "auto", "unavailable"]
+    source: str | None
+
+
+class WordMeaningsOut(BaseModel):
+    source_lang: SourceLanguage
+    target_lang: TargetLanguage
+    offset: int
+    total: int
+    next_offset: int | None
+    words: list[WordMeaningOut]
+
+
+@router.post("/lookup/meanings", response_model=WordMeaningsOut)
+def lookup_meanings(body: WordMeaningsIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    try:
+        return meanings(db, body.lang, body.text, body.target_lang, body.translation,
+                        body.alignment.model_dump() if body.alignment else None, body.offset)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e

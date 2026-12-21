@@ -5,6 +5,7 @@ from ..nlp import get_source_module, textcheck
 from .context_input import contextual_spans
 from .languages import NLLB_SOURCE_CODES, NLLB_TARGET_CODES, default_target, validate_pair
 from .result import TranslationResult, assemble, legacy_spans
+from .word_batch import clean_batch, validate_words
 
 
 class NllbTranslator:
@@ -79,3 +80,20 @@ class NllbTranslator:
         with self._lock:
             self._load()
             return self._run(word, lang, 4) if target == "ru" else self._run(word, lang, 4, target_lang=target)
+
+    def translate_word_batch(self, words: list[str], lang: str, *, target_lang: str) -> tuple[str, list[str | None]]:
+        validate_pair(lang, target_lang)
+        validate_words(words)
+        import torch
+        with self._lock:
+            self._load()
+            self._tok.src_lang = NLLB_SOURCE_CODES[lang]
+            inputs = self._tok(words, padding=True, truncation=False, return_tensors="pt").to(self._device)
+            if inputs["input_ids"].shape[1] > 160:
+                raise ValueError("Word batch exceeds token budget")
+            with torch.no_grad():
+                output = self._model.generate(
+                    **inputs, forced_bos_token_id=self._tok.convert_tokens_to_ids(NLLB_TARGET_CODES[target_lang]),
+                    max_new_tokens=32, num_beams=1)
+            texts = self._tok.batch_decode(output, skip_special_tokens=True)
+            return self.name, clean_batch(words, texts, target_lang)
