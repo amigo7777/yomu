@@ -168,6 +168,7 @@ export type LookupCard = {
   pos: string | null;
   translation: string | null;
   translation_lang?: "en" | "ru";
+  supplemental_en?: string[];
   level: string | null;
   grammar: GrammarView | null;
   name: {

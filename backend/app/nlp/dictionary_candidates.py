@@ -30,6 +30,7 @@ class LexicalRecord:
     # Native records contain one source-declared sense. Legacy records never
     # have a sense_id and their per-language indices are not aligned.
     gloss_ids: Mapping[str, tuple[int, ...]] | None = None
+    source_vocabulary_level: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class CandidateOrigin:
     sense_position: int | None = None
     sense_pos: str | None = None
     gloss_ids: tuple[int, ...] = ()
+    source_vocabulary_level: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,12 @@ def _reading_match(lang: str, token: dict, form: str, candidate_reading: str | N
 # WikDict TEI POS tags; do not apply this crosswalk to legacy datasets or
 # unknown analyzer/source tags. Russian morphology is still tentative.
 _WIKDICT_POS = {
+    "ja": {
+        "名詞": {"n", "pn", "abbreviation"}, "代名詞": {"pronoun"},
+        "動詞": {"v"}, "形容詞": {"adj"}, "形状詞": {"adj", "n"},
+        "副詞": {"adv"}, "連体詞": {"adj", "determiner"}, "接続詞": {"conjunction"},
+        "感動詞": {"interjection"},
+    },
     "en": {
         "NOUN": {"n"}, "PROPN": {"pn", "n"}, "VERB": {"v"},
         "AUX": {"v"}, "ADJ": {"adj", "participleAdjective"}, "ADV": {"adv"},
@@ -130,20 +138,49 @@ _WIKDICT_POS = {
 _WIKDICT_TAGS = set().union(*(tags for mapping in _WIKDICT_POS.values() for tags in mapping.values()))
 
 
+# KRDict label crosswalk, deliberately conservative for homonyms.
+_KRDICT_POS = {
+    "NNG": {"명사", "의존 명사"}, "NNP": {"명사"}, "NNB": {"의존 명사", "명사"},
+    "NP": {"대명사"}, "NR": {"수사"}, "VV": {"동사", "보조 동사"},
+    "VA": {"형용사", "보조 형용사"}, "VX": {"보조 동사", "보조 형용사", "동사", "형용사"},
+    "MAG": {"부사"}, "MAJ": {"부사"}, "MM": {"관형사"}, "IC": {"감탄사"},
+}
+_KRDICT_TAGS = set().union(*_KRDICT_POS.values(), {"접사", "어미", "조사"})
+ORDERED_DATASETS = frozenset({"wikdict-en-ru", "wikdict-ru-en", "wikdict-ja-ru", "krdict-ko"})
+
+
 def _compatible_pos(lang: str, token: dict, row: LexicalRecord) -> bool:
-    if row.dataset_key != "wikdict-" + ("en-ru" if lang == "en" else "ru-en"):
+    pos = token.get("p")
+    if row.dataset_key == "krdict-ko" and lang == "ko":
+        # Kiwi reports the initial noun for a derived verb/adjective (공부하다).
+        # Only override POS when its explicit suffix is in the token's analysis.
+        parts = token.get("m")
+        if isinstance(parts, list) and len(parts) > 1 and isinstance(parts[1], dict):
+            suffix = parts[1].get("p")
+            if suffix == "XSV":
+                pos = "VV"
+            elif suffix == "XSA":
+                pos = "VA"
+        allowed = _KRDICT_POS.get(pos) if isinstance(pos, str) else None
+        return not allowed or row.sense_pos not in _KRDICT_TAGS or row.sense_pos in allowed
+    expected = {"en": "wikdict-en-ru", "ru": "wikdict-ru-en", "ja": "wikdict-ja-ru"}
+    if not row.dataset_key or row.dataset_key != expected.get(lang):
         return True
     mapping = _WIKDICT_POS.get(lang, {})
-    pos = token.get("p")
     allowed = mapping.get(pos) if isinstance(pos, str) else None
     return not allowed or row.sense_pos not in _WIKDICT_TAGS or row.sense_pos in allowed
 
 
-def wikdict_sense_order(candidate: DictionaryCandidate) -> tuple:
+def source_sense_order(candidate: DictionaryCandidate) -> tuple:
     """Source order for display only, not a frequency or confidence score."""
-    return min(((o.entry_id, o.sense_position or 0) for o in candidate.origins
-                if o.dataset_key in ("wikdict-en-ru", "wikdict-ru-en")),
-               default=(float("inf"), float("inf")))
+    # For KRDict, an explicit beginner entry is a better default than a
+    # rare advanced homonym. This is a display prior, NOT a WSD decision
+    # or a TOPIK level. Preserve all senses for actual contextual analysis.
+    bands = {"초급": 0, "중급": 1, "고급": 2}
+    return min(((bands.get(o.source_vocabulary_level, 3) if o.dataset_key == "krdict-ko" else 0,
+                 o.entry_id, o.sense_position or 0) for o in candidate.origins
+                if o.dataset_key in ORDERED_DATASETS),
+               default=(float("inf"), float("inf"), float("inf")))
 
 
 def build_candidates(
@@ -176,7 +213,7 @@ def build_candidates(
                                          row.level, row.status, row.confidence,
                                          row.dataset_key, row.dataset_version, row.external_id,
                                          row.sense_id, row.sense_position, row.sense_pos,
-                                         (row.gloss_ids or {}).get(gloss_lang, ()))
+                                         (row.gloss_ids or {}).get(gloss_lang, ()), row.source_vocabulary_level)
                 origins = grouped.setdefault(key, [])
                 if origin not in origins:
                     origins.append(origin)

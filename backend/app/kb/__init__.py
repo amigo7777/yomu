@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..models import DictEntry
 from ..nlp.jamo import norm_jamo
-from ..nlp.levels import normalize
+from ..nlp.levels import normalize, match_reading
 from . import english_articles, korean_translit, translit
 from .models import Enrichment, GrammarItem, KanjiEntry, NameEntry
 from .lexicon import native_card
@@ -238,9 +238,41 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
         )
         return card
 
-    # 3. Словарь: native records first when they have a compatible gloss in
-    # the existing card language; otherwise keep the legacy fallback unchanged.
+    # 3. Native dictionaries, with Japanese WikDict as a supplement rather
+    # than a replacement for existing compatible Japanese readings.
     native = native_card(db, lang, tok, "ru")
+    heads = list(dict.fromkeys([lemma, s]))
+    rows = None
+    if native is None or lang in ("ja", "ko"):
+        rows = db.scalars(
+            select(DictEntry).where(DictEntry.lang == lang, DictEntry.headword.in_(heads))
+            .order_by(DictEntry.level.is_(None), DictEntry.id).limit(6)
+        ).all()
+    if native is not None and lang in ("ja", "ko"):
+        # Keep existing JLPT/TOPIK metadata separate from new source data.
+        # Only transfer a Japanese level when the reading actually matches.
+        eligible = []
+        if lang == "ja":
+            for row in rows:
+                reading = (tok.get("lr") or (tok.get("r") if lemma == s else None)) if row.headword == lemma else tok.get("r")
+                if match_reading([row.reading], reading):
+                    eligible.append(row)
+            if all(e["dataset_key"] == "wikdict-ja-ru" for e in native["entries"]):
+                # WikDict lacks readings; don't displace a compatible Russian
+                # JMdict/level dictionary sense with an unverified homograph.
+                existing_ru = [r for r in eligible if (r.glosses or {}).get("ru")]
+                if existing_ru:
+                    rows = eligible
+                    native = None
+                elif eligible:
+                    native["supplemental_en"] = list(dict.fromkeys(
+                        g for r in eligible for g in (r.glosses or {}).get("en", [])
+                        if isinstance(g, str) and g.strip()
+                    ))[:6]
+        else:
+            eligible = [r for r in rows if r.headword == lemma]
+        if native is not None and not native["level"]:
+            native["level"] = next((level for r in eligible if (level := normalize(lang, r.level))), None)
     if native is not None:
         card.update(native)
         if lang == "en":
@@ -248,11 +280,6 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
             for entry in card["entries"]:
                 entry["level"] = normalize(lang, entry["level"])
         return card
-    heads = list(dict.fromkeys([lemma, s]))
-    rows = db.scalars(
-        select(DictEntry).where(DictEntry.lang == lang, DictEntry.headword.in_(heads))
-        .order_by(DictEntry.level.is_(None), DictEntry.id).limit(6)
-    ).all()
     card["entries"] = [
         {"headword": e.headword, "reading": e.reading, "en": (e.glosses or {}).get("en", []),
          "ru": (e.glosses or {}).get("ru", []), "level": e.level}
