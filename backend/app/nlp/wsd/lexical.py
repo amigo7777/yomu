@@ -7,6 +7,8 @@ import unicodedata
 
 
 _WORD = re.compile(r"[^\W_]+|[^\s]", re.UNICODE)
+# Keep Russian stress marks attached to their word so offsets remain exact.
+_RUSSIAN_WORD = re.compile(r"(?:[^\W_][\u0301\u0341]*)+|[^\s]", re.UNICODE)
 _RUSSIAN = re.compile(r"[а-яё]+")
 _STOP = {
     "ru": frozenset("и а но в во на к с со от до для из по о об за не или это".split()),
@@ -33,7 +35,7 @@ class _Token:
 
 def _normalize(word: str, lang: str) -> str:
     value = unicodedata.normalize("NFKC", word).casefold()
-    return value.replace("ё", "е") if lang == "ru" else value
+    return value.replace("ё", "е").replace("\u0301", "").replace("\u0341", "") if lang == "ru" else value
 
 
 @lru_cache(maxsize=1)
@@ -65,7 +67,7 @@ class LexicalMatcher:
 
     def _tokens(self, text: str) -> list[_Token]:
         result = []
-        for match in _WORD.finditer(text):
+        for match in (_RUSSIAN_WORD if self.lang == "ru" else _WORD).finditer(text):
             word = _normalize(match.group(), self.lang)
             lemma = self.lemmatizer(word) if self.lemmatizer else None
             result.append(_Token(word, lemma, match.start(), match.end()))

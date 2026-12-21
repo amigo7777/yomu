@@ -4,7 +4,7 @@ from collections import defaultdict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..nlp.dictionary_candidates import LexicalRecord, build_candidates, lookup_forms
+from ..nlp.dictionary_candidates import LexicalRecord, build_candidates, lookup_forms, wikdict_sense_order
 from .lexicon_models import DictionaryDataset, DictionaryGloss, DictionaryLexeme, DictionarySense
 
 
@@ -51,6 +51,9 @@ def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None
         return None
     if any(c.reading_match == "match" for c in valid):
         valid = [c for c in valid if c.reading_match == "match"]
+    wikdict = any(o.dataset_key in ("wikdict-en-ru", "wikdict-ru-en") for c in valid for o in c.origins)
+    if wikdict:
+        valid.sort(key=lambda c: (c.form_match == "surface", wikdict_sense_order(c)))
     by_sense = {r.sense_id: r for r in records}
     entries = []
     seen = set()
@@ -66,7 +69,7 @@ def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None
                             "sense_position": r.sense_position, "sense_pos": r.sense_pos,
                             "dataset_key": r.dataset_key, "dataset_version": r.dataset_version,
                             "external_id": r.external_id})
-    return {"translation": "; ".join(dict.fromkeys(c.gloss for c in valid[:3])),
+    return {"translation": "; ".join(dict.fromkeys(c.gloss for c in valid[:1 if wikdict else 3])),
             "translation_lang": target, "source": "dictionary", "trust": "dictionary",
             "entries": entries[:6], "level": next((r["level"] for r in entries if r["level"]), None),
             "notice": "Словарные значения; точное значение зависит от контекста."}

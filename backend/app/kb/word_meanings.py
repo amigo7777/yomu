@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import nlp
 from ..config import settings
 from ..models import TranslationCache
-from ..nlp.dictionary_candidates import DictionaryCandidate
+from ..nlp.dictionary_candidates import DictionaryCandidate, wikdict_sense_order
 from ..nlp.wsd.context import build_context, word_occurrences
 from ..nlp.wsd.resolver import WordSenseDisambiguator
 from ..providers import get_translator
@@ -65,7 +65,7 @@ def _dictionary(candidates: list[DictionaryCandidate], target: str) -> tuple[str
     def rank(c):
         return (0 if any(o.source in ("dictionary", "lexicon") or o.status == "reviewed" for o in c.origins) else 1,
                 c.form_match == "surface")
-    valid.sort(key=rank)
+    valid.sort(key=lambda c: (rank(c), wikdict_sense_order(c)))
     preferred = [c for c in valid if rank(c) == rank(valid[0])]
     text = "; ".join(list(dict.fromkeys(c.gloss for c in preferred))[:2])
     source = "dictionary" if all(any(o.source in ("dictionary", "lexicon") for o in c.origins) for c in preferred[:2]) else "enrichment"
