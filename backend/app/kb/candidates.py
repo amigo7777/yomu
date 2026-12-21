@@ -6,7 +6,7 @@ from ..models import DictEntry
 from ..nlp.dictionary_candidates import (
     DictionaryCandidate, LexicalRecord, build_candidates, lookup_forms,
 )
-from . import _is_function_pos
+from . import _is_function_pos, english_articles
 from .models import Enrichment
 
 
@@ -18,6 +18,8 @@ class DictionaryCandidateGenerator:
         # Grammar and proper names have specialized handlers; do not mix them
         # with lexical glosses. Old word tokens without "t" remain supported.
         if token.get("t", "w") != "w" or token.get("n") or _is_function_pos(lang, str(token.get("p") or "")):
+            return []
+        if lang == "en" and english_articles.article(token.get("s"), token.get("l"), token.get("p")):
             return []
         heads = list(lookup_forms(token))
         if not heads:

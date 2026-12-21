@@ -97,6 +97,7 @@ function WordCard(props: {
   const reading = card?.reading ?? (lang === "ja" ? tok.r : tok.ro);
   const showReading = reading && reading !== tok.s;
   const canSave = card !== null && card.kind !== "grammar";
+  const nameKinds = card?.name?.kinds.filter(k => k.toLowerCase() !== tok.pl?.toLowerCase()) ?? [];
   return (
     <section className="card" aria-live="polite">
       <div className="headword" lang={lang}>
@@ -134,7 +135,7 @@ function WordCard(props: {
 
       {card?.kind === "name" && card.name && (
         <>
-          <div className="muted small">{card.name.kinds.join(" / ")}</div>
+          {nameKinds.length > 0 && <div className="muted small">{nameKinds.join(" / ")}</div>}
           {card.translation && <p className="translit">{card.translation}</p>}
           {card.name.alternatives.length > 0 && (
             <ul className="alt-readings">

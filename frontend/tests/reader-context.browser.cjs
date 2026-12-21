@@ -22,6 +22,9 @@ const english = para(0,[{...w('Dr.'),r:'',ro:''},x(' '),{...w('Smith'),r:'',ro:'
 english.sentences = [{index:0,start:0,end:18,text:'Dr. Smith arrived.'},{index:1,start:19,end:27,text:'He left.'}];
 const russian = para(0,[{...w('г'),r:'',ro:''},x('. '),{...w('Москва','москва'),r:'',ro:''},x('. '),{...w('Дети','ребёнок'),r:'',ro:''},x(' '),{...w('читали','читать'),r:'',ro:'',pl:'глагол'},x(' '),{...w('книгу','книга'),r:'',ro:''},x('.')]);
 russian.sentences = [{index:0,start:0,end:10,text:'г. Москва.'},{index:1,start:11,end:29,text:'Дети читали книгу.'}];
+const koName=para(0,[{...w('라쇼몬'),r:'',ro:'rasyomon',p:'NNP',pl:'имя собственное',n:'proper'}]);
+const articlePara=para(0,[{...w('A','a'),r:'',ro:'',p:'DET',pl:'определитель'},x(' '),w('book'),x('. '),{...w('The','the'),r:'',ro:'',p:'DET',pl:'определитель'},x(' '),w('book'),x('.')]);
+articlePara.sentences=[{index:0,start:0,end:7,text:'A book.'},{index:1,start:8,end:17,text:'The book.'}];
 const book = {id:1,title:'Проверка контекстного Reader',lang:'ja',visibility:'private',status:'ready',error:null,paragraphs_count:4,is_owner:false,created_at:'2026-12-17'};
 const card = {kind:'word',source:'dict',trust:'dictionary',title:'手',lemma:'手',reading:'て',romanization:'te',pos:'существительное',translation:'рука',level:'N5',grammar:null,name:null,entries:[{headword:'手',reading:'て',en:['hand; arm'],ru:['рука'],level:'N5'}],parts:[],kanji:[],notice:null};
 function segments(targetLang) {
@@ -83,9 +86,15 @@ function makeResult(b, reason=null) {
   if(path==='/api/books/3/paragraphs')return send([english]);
   if(path==='/api/books/4')return send({...book,id:4,lang:'ru',title:'Русская книга',paragraphs_count:1});
   if(path==='/api/books/4/paragraphs')return send([russian]);
+  if(path==='/api/books/5')return send({...book,id:5,lang:'ko',title:'Корейское название',paragraphs_count:1});
+  if(path==='/api/books/5/paragraphs')return send([koName]);
+  if(path==='/api/books/6')return send({...book,id:6,lang:'en',title:'Артикли',paragraphs_count:1});
+  if(path==='/api/books/6/paragraphs')return send([articlePara]);
   if(path==='/api/vocab/lemmas')return send([]);
   if(path==='/api/lookup') {
     const b=req.postDataJSON();calls.lookup.push(b);
+    if(b.lang==='ko'&&b.token.n)return send({...card,kind:'name',source:'rules',trust:'curated',title:b.token.s,lemma:b.token.l,reading:null,romanization:'rasyomon',pos:'имя собственное',translation:'Расёмон',level:null,entries:[],name:{kinds:['Имя собственное'],translit:'Расёмон',alternatives:[],guessed:false},notice:'Устоявшееся русское написание.'});
+    if(b.lang==='en'&&b.token.p==='DET')return send({...card,kind:'grammar',source:'rules',trust:'curated',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'определитель',translation:null,level:null,entries:[],grammar:{title:b.token.l==='the'?'the — определённый артикль':'a — неопределённый артикль',explanation:'Обычно отдельно не переводится.',examples:[],level:null,kind:'article'}});
     if(b.lang==='en')return send({...card,source:'mt:madlad',trust:'auto',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'имя собственное',translation:'Смит',level:null,entries:[],notice:'Автоперевод одиночного слова может быть неточным.'});
     if(b.lang==='ru')return send({...card,source:'mt:madlad',trust:'auto',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'глагол',translation:'read',translation_lang:'en',level:null,entries:[],parts:[{form:b.token.s,label:'глагол, прошедшее время',kb:null}],notice:'Морфологический разбор по словарю.'});
     return send(card)
@@ -454,7 +463,21 @@ function makeResult(b, reason=null) {
   assert.equal(calls.vocab.at(-1).word,'читать');
   assert.equal(calls.vocab.at(-1).translation,'read');
   console.log('PASS Russian source, stable English word card, EN/JA/KO switching');
+  await page.goto(new URL('/books/5',url).href);
+  await page.getByRole('heading',{name:'Корейское название'}).waitFor();
+  await page.locator('[data-pi="0"][data-ti="0"]').click();
+  await page.getByText('Расёмон',{exact:true}).waitFor();
+  assert.equal(await page.getByText(/^имя собственное$/i).count(),1);
+  console.log('PASS Korean name rendering without duplicate label');
+  await page.goto(new URL('/books/6',url).href);
+  await page.getByRole('heading',{name:'Артикли'}).waitFor();
+  for(const [ti,title] of [[0,'a — неопределённый артикль'],[4,'the — определённый артикль']]){
+    await page.locator('[data-pi="0"][data-ti="'+ti+'"]').click();
+    await page.getByText(title,{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).count(),0);
+  }
+  console.log('PASS English articles show grammar rather than automatic translation');
   assert.deepEqual(errors,[]);
-  console.log('ALL 20 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 22 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
