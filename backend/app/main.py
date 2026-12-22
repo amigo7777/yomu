@@ -16,6 +16,11 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)  # для прототипа; позже — миграции Alembic
+    from .vocab_store import backfill_legacy_vocab
+
+    # Additive stage 7.7 migration. Fail startup if it cannot complete rather
+    # than serving a partially migrated personal dictionary.
+    logging.info("Personal vocabulary legacy values migrated: %s", backfill_legacy_vocab(engine))
     ensure_bucket()
     try:
         from .kb.seed import load_seed

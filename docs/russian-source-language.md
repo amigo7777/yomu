@@ -36,11 +36,10 @@ directions and version the Russian analyzer independently.
   including abbreviations and Unicode code-point offsets.
 - Reader defaults to English for Russian books. Switching EN/JA/KO
   refreshes the open sentence/paragraph translation without closing it.
-- Word lookup and personal vocabulary use English glosses consistently
-  for Russian words; the text translation selector does not change this
-  fixed vocabulary language. Existing English dictionary entries are
-  preferred when present; otherwise the local model translates the lemma.
-  No Russian-English dictionary dataset is bundled in this change.
+- At stage 6.7, word lookup and personal vocabulary used a fixed English
+  target. Stages [7.6](dictionary-target-language.md) and
+  [7.7](multilingual-personal-vocabulary.md) now follow the selected EN/JA/KO
+  target. No Russian-English dictionary dataset was bundled in stage 6.7.
 - Contextual lookup uses the existing lexical/semantic/span pipeline
   for single-sentence RU → EN. Japanese and Korean target span matchers
   are not enabled. Russian CEFR and automatic multi-sentence alignment are deliberately deferred.

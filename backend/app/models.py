@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -67,6 +67,37 @@ class VocabItem(Base):
     book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint("user_id", "lang", "word", name="uq_vocab_user_lang_word"),)
+
+
+class VocabTranslation(Base):
+    """One saved value per target language, with its own reading/context."""
+    __tablename__ = "vocab_translations"
+    item_id: Mapped[int] = mapped_column(ForeignKey("vocab_items.id", ondelete="CASCADE"), primary_key=True)
+    target_lang: Mapped[str] = mapped_column(String(8), primary_key=True)
+    translation_lang: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    kind: Mapped[str] = mapped_column(String(8))  # word | name | legacy
+    translation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    trust: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    surface: Mapped[str] = mapped_column(String(200))
+    reading: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("target_lang IN ('ru','en','ja','ko')", name="ck_vocab_target_lang"),
+        CheckConstraint("translation_lang IS NULL OR translation_lang IN ('ru','en','ja','ko')",
+                        name="ck_vocab_translation_lang"),
+        CheckConstraint("kind IN ('word','name','legacy')", name="ck_vocab_value_kind"),
+        CheckConstraint(
+            "(kind = 'legacy' AND translation_lang IS NULL) OR "
+            "(kind != 'legacy' AND ((translation IS NULL AND translation_lang IS NULL) OR "
+            "(translation IS NOT NULL AND translation_lang IS NOT NULL AND "
+            "((kind = 'word' AND translation_lang = target_lang) OR "
+            "(kind = 'name' AND translation_lang = 'ru')))))",
+            name="ck_vocab_value_language",
+        ),
+    )
 
 
 class TranslationCache(Base):

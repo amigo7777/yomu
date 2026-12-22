@@ -1,7 +1,7 @@
 // Reader offsets are Unicode code points, never DOM/JS UTF-16 indices.
 import type {
   CodepointRange, ContextCandidate, ContextLookupIn, ContextLookupOut, ExpressionLookupIn, ExpressionLookupOut,
-  ExpressionMatch, Lang, LookupCard, Para, TargetLang, Token, TranslateOut,
+  ExpressionMatch, Lang, LookupCard, Para, TargetLang, Token, TranslateOut, VocabKey, VocabSave,
 } from "./api";
 
 export type ParagraphRange = CodepointRange & { pi: number };
@@ -187,11 +187,29 @@ export function lookupMatchesLanguage(card: LookupCard, lang: Lang, target: Targ
     : card.kind === "word" && card.translation_lang === target;
 }
 
-// Stage 7.7 will make personal vocabulary language-aware. Until then do
-// not store a Japanese/English gloss in a legacy Russian translation slot.
+// Save only the declared value of the current card, never an alternate
+// dictionary gloss or grammar explanation.
 export function canSaveLookup(card: LookupCard | null, lang: Lang, target: TargetLang, surface: string): boolean {
-  return !!card && lookupMatchesLanguage(card, lang, target, surface) &&
-    card.kind !== "grammar" && target === (lang === "ru" ? "en" : "ru");
+  return !!card && lookupMatchesLanguage(card, lang, target, surface) && card.kind !== "grammar";
+}
+
+export function vocabKey(word: string, target: TargetLang): string {
+  return JSON.stringify([word, target]);
+}
+
+export function vocabSavedWords(keys: readonly VocabKey[], target: TargetLang): Set<string> {
+  return new Set(keys.filter(k => k.target_lang === target).map(k => k.word));
+}
+
+export function makeVocabSave(card: LookupCard | null, lang: Lang, target: TargetLang,
+                              token: Token, context: string, bookId: number): VocabSave | null {
+  if (!card || card.kind === "grammar" || !canSaveLookup(card, lang, target, token.s)) return null;
+  return {
+    lang, target_lang: target, word: card.lemma || token.l || token.s, surface: token.s,
+    reading: (card.reading ?? (lang === "ja" ? token.r : token.ro)) || null,
+    translation: card.translation || null, translation_lang: card.translation_lang,
+    kind: card.kind, source: card.source, trust: card.trust, context, book_id: bookId,
+  };
 }
 
 export function translationMatchesLanguage(tr: TranslateOut, lang: Lang, targetLang: TargetLang): boolean {

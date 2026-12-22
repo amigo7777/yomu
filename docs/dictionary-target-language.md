@@ -77,10 +77,11 @@ last resort, not validated dictionary content. This does not add a new
 dictionary dataset, automatic WSD claim, model, environment variable or
 database migration.
 
-Personal vocabulary still has its legacy single-translation contract.
-Until stage 7.7, saving is enabled only for the historical target language;
-an unavailable translation may be saved as null, never as an unrelated
-foreign-language gloss. Previously saved terms are not rewritten.
+Stage 7.6 originally limited personal vocabulary saving to the historical
+target. Stage 7.7 removes this restriction through a separate language-aware
+value table; see [Multilingual personal vocabulary](multilingual-personal-vocabulary.md).
+An unavailable translation may still be saved as null, never as an unrelated
+foreign-language gloss.
 
 ## Verification
 
@@ -104,8 +105,8 @@ Check reader cards with imported dictionaries on the actual deployment:
   expanded. Select another word or target language and verify it starts
   closed again.
 - Switch quickly with a request pending; the old language must not replace
-  the new result. Save only after returning to the personal dictionary's
-  historical language.
+  the new result. Stage 7.7 allows saving the selected target independently
+  of other saved languages.
 
 Frontend tests: `npm test`, `npm run typecheck`, `npm run build` and optional
 Playwright browser scenarios (`npm run test:browser`, see test file for setup).
