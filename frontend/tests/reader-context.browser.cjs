@@ -77,6 +77,7 @@ function makeResult(b, reason=null) {
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  const calls={context:[],translate:[],lookup:[],vocab:[],meanings:[],expressions:[]};
  let waitExpression=false,releaseExpression=null;
+ let waitLookup=false,releaseLookup=null,badLookup=false;
  let failMeanings=false, waitMeanings=false, releaseMeanings=null;
  let nextReason=null, delayResolve=null, waitNext=false;
  let waitTranslation=false, releaseTranslation=null, badTarget=false;
@@ -102,11 +103,16 @@ function makeResult(b, reason=null) {
   if(path==='/api/vocab/lemmas')return send([]);
   if(path==='/api/lookup') {
     const b=req.postDataJSON();calls.lookup.push(b);
-    if(b.lang==='ko'&&b.token.n)return send({...card,kind:'name',source:'rules',trust:'curated',title:b.token.s,lemma:b.token.l,reading:null,romanization:'rasyomon',pos:'имя собственное',translation:'Расёмон',level:null,entries:[],name:{kinds:['Имя собственное'],translit:'Расёмон',alternatives:[],guessed:false},notice:'Устоявшееся русское написание.'});
-    if(b.lang==='en'&&b.token.p==='DET')return send({...card,kind:'grammar',source:'rules',trust:'curated',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'определитель',translation:null,level:null,entries:[],grammar:{title:b.token.l==='the'?'the — определённый артикль':'a — неопределённый артикль',explanation:'Обычно отдельно не переводится.',examples:[],level:null,kind:'article'}});
-    if(b.lang==='en')return send({...card,source:'mt:madlad',trust:'auto',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'имя собственное',translation:'Смит',level:null,entries:[],notice:'Автоперевод одиночного слова может быть неточным.'});
-    if(b.lang==='ru')return send({...card,source:'mt:madlad',trust:'auto',title:b.token.s,lemma:b.token.l,reading:null,romanization:null,pos:'глагол',translation:'read',translation_lang:'en',level:null,entries:[],parts:[{form:b.token.s,label:'глагол, прошедшее время',kb:null}],notice:'Морфологический разбор по словарю.'});
-    return send(card)
+    const base={...card,source_lang:b.lang,target_lang:b.target_lang,translation_lang:b.target_lang,
+      title:b.token.s,lemma:b.token.l,supplemental_glosses:[]};
+    if(waitLookup){waitLookup=false;await new Promise(r=>releaseLookup=r)}
+    if(badLookup){badLookup=false; return send({...base,target_lang:'ko'})}
+    if(b.lang==='ko'&&b.token.n)return send({...base,kind:'name',source:'rules',trust:'curated',reading:null,romanization:'rasyomon',pos:'имя собственное',translation:'Расёмон',translation_lang:'ru',level:null,entries:[],name:{kinds:['Имя собственное'],translit:'Расёмон',alternatives:[],guessed:false},notice:'Устоявшееся русское написание.'});
+    if(b.lang==='en'&&b.token.p==='DET')return send({...base,kind:'grammar',source:'rules',trust:'curated',reading:null,romanization:null,pos:'определитель',translation:null,translation_lang:null,level:null,entries:[],grammar:{title:b.token.l==='the'?'the — определённый артикль':'a — неопределённый артикль',explanation:'Обычно отдельно не переводится.',examples:[],level:null,kind:'article'}});
+    if(b.lang==='en')return send({...base,source:'mt:madlad',trust:'auto',reading:null,romanization:null,pos:'имя собственное',translation:b.target_lang==='ja'?'スミス':'Смит',level:null,entries:[],notice:'Автоперевод одиночного слова может быть неточным.'});
+    if(b.lang==='ru')return send({...base,source:'mt:madlad',trust:'auto',reading:null,romanization:null,pos:'глагол',translation:{en:'read',ja:'読む',ko:'읽다'}[b.target_lang],level:null,entries:[],parts:[{form:b.token.s,label:'глагол, прошедшее время',kb:null}],notice:'Морфологический разбор по словарю.'});
+    return send({...base,translation:b.target_lang==='en'?'hand; arm':'рука',
+      supplemental_glosses:[{lang:b.target_lang==='en'?'ru':'en',values:[b.target_lang==='en'?'рука':'hand; arm'],dataset_keys:[]}]})
   }
   if(path==='/api/vocab'&&req.method()==='POST'){calls.vocab.push(req.postDataJSON());return send({id:1,...req.postDataJSON()})}
   if(path==='/api/lookup/expressions'){
@@ -174,6 +180,23 @@ function makeResult(b, reason=null) {
   const waitMark=async(text)=>{await target.waitFor();assert.equal(await target.textContent(),text)};
   const selectWord=async(el)=>{await el.click();await btn().waitFor();await page.getByRole('button',{name:'Сохранить в словарь'}).waitFor()};
   await selectWord(first);assert.equal(calls.context.length,0);assert.equal(calls.translate.length,0);
+  const supplemental=page.locator('.meaning details.supplemental-glosses');
+  const supplementalLabel=supplemental.locator('summary');
+  await supplementalLabel.waitFor();
+  assert.equal(await supplementalLabel.innerText(),'Значения на других языках');
+  const englishGloss=supplemental.locator('span[lang=en]');
+  assert.equal(await englishGloss.isVisible(),false);
+  const beforeDisclosure={lookup:calls.lookup.length,translate:calls.translate.length,context:calls.context.length};
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'visible'});
+  assert.equal(await englishGloss.innerText(),'hand; arm');
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'hidden'});
+  assert.deepEqual({lookup:calls.lookup.length,translate:calls.translate.length,context:calls.context.length},beforeDisclosure);
+  // Expanding again must not persist to a new selected occurrence.
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'visible'});
+  console.log('PASS supplemental dictionary glosses collapsed by default, expandable locally without API calls');
   await btn().click();await waitMark('руку');
   assert.equal(calls.translate[0].explain,false);assert.equal(calls.translate[0].target_lang,'ru');assert.equal(calls.context[0].target_lang,'ru');assert.equal(calls.context[0].source_start,0);assert.equal(calls.context[0].source_end,1);
   assert.equal(await page.locator('.context-gloss').innerText(),'Предложенное словарное значение · EN\nhand; arm');
@@ -181,7 +204,10 @@ function makeResult(b, reason=null) {
   assert.equal(calls.vocab[0].translation,'рука');
   await btn().click();await waitMark('руку');assert.equal(calls.context.length,1);assert.equal(calls.translate.length,1);
   console.log('PASS explicit click, context match, baseline vocabulary, cache');
-  await second.click();await btn().waitFor();assert.equal(await target.count(),0);await btn().click();await waitMark('способ');
+  await second.click();await btn().waitFor();assert.equal(await target.count(),0);
+  await supplementalLabel.waitFor();
+  assert.equal(await englishGloss.isVisible(),false);
+  await btn().click();await waitMark('способ');
   assert.equal(calls.context[1].source_start,7);assert.equal(calls.context[1].text,method);
   console.log('PASS repeated surface in another sentence');
   await page.locator('[data-paragraph="0"]').evaluate(el=>{
@@ -253,6 +279,9 @@ function makeResult(b, reason=null) {
   // Switching languages keeps the open sentence card and starts exactly one
   // new translation, but does not automatically call contextual inference.
   await first.click();await btn().click();await waitMark('руку');
+  await supplementalLabel.waitFor();
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'visible'});
   const beforeSwitch={t:calls.translate.length,c:calls.context.length,l:calls.lookup.length};
   const openCard=await translationCard.elementHandle();
   waitTranslation=true;releaseTranslation=null;
@@ -269,7 +298,9 @@ function makeResult(b, reason=null) {
   await assertCard('Предложение',hand);
   assert.ok(await openCard.evaluate(el=>el.isConnected));
   assert.equal(calls.translate.length,beforeSwitch.t+1);assert.equal(calls.context.length,beforeSwitch.c);
-  assert.equal(calls.lookup.length,beforeSwitch.l);
+  await page.locator('.meaning .ru[lang="en"]').getByText('hand; arm',{exact:true}).waitFor();
+  assert.equal(calls.lookup.length,beforeSwitch.l+1);
+  assert.equal(calls.lookup.at(-1).target_lang,'en');
   assert.deepEqual(calls.translate.at(-1),{lang:'ja',text:hand,explain:false,target_lang:'en'});
   await btn().click();await waitMark('hand');
   assert.equal(await page.locator('p.ru').getAttribute('lang'),'en');
@@ -277,8 +308,15 @@ function makeResult(b, reason=null) {
   assert.equal(calls.translate.at(-1).target_lang,'en');assert.equal(calls.context.at(-1).target_lang,'en');
   assert.equal(calls.translate.length,beforeSwitch.t+1);assert.equal(calls.context.length,beforeSwitch.c+1);
   assert.equal(await page.locator('.context-match-value').innerText(),'hand');
-  assert.equal(await page.getByText('рука',{exact:true}).first().innerText(),'рука');
-  console.log('PASS language switch, English contextual result, Russian dictionary unchanged');
+  await supplementalLabel.waitFor();
+  const russianGloss=supplemental.locator('span[lang=ru]');
+  assert.equal(await russianGloss.isVisible(),false);
+  await supplementalLabel.click();
+  await russianGloss.waitFor({state:'visible'});
+  assert.equal(await russianGloss.innerText(),'рука');
+  await supplementalLabel.click();
+  await russianGloss.waitFor({state:'hidden'});
+  console.log('PASS language switch, English word card and contextual result, Russian gloss labelled separately');
 
   await page.locator('.para').first().hover();
   await page.locator('.para').first().getByRole('button',{name:'Перевести абзац'}).click();
@@ -474,14 +512,15 @@ function makeResult(b, reason=null) {
   await page.getByText('The children were reading a book.',{exact:true}).waitFor();
   await assertCard('Предложение','Дети читали книгу.');
   assert.equal(calls.lookup.at(-1).context,'Дети читали книгу.');
-  await page.getByText('Английское значение слова',{exact:true}).waitFor();
+  await page.getByText('Автоперевод · Английский',{exact:true}).waitFor();
   const contextCount=calls.context.length;
   for(const [code,txt] of [['ja','子供たちは本を読んでいた。'],['ko','아이들은 책을 읽고 있었다.'],['en','The children were reading a book.']]){
     await language.selectOption(code);
     await page.getByText(txt,{exact:true}).waitFor();
     await assertCard('Предложение','Дети читали книгу.');
     assert.equal(calls.translate.at(-1).target_lang,code);
-    assert.equal(await page.getByText('read',{exact:true}).count(),1);
+    await page.locator('.meaning .ru[lang='+code+']').getByText({en:'read',ja:'読む',ko:'읽다'}[code],{exact:true}).waitFor();
+    if(code!=='en')assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isDisabled(),true);
     if(code==='en')await btn().waitFor();else assert.equal(await btn().count(),0);
   }
   assert.equal(calls.context.length,contextCount);
@@ -490,7 +529,7 @@ function makeResult(b, reason=null) {
   assert.equal(calls.vocab.at(-1).lang,'ru');
   assert.equal(calls.vocab.at(-1).word,'читать');
   assert.equal(calls.vocab.at(-1).translation,'read');
-  console.log('PASS Russian source, stable English word card, EN/JA/KO switching');
+  console.log('PASS Russian source, language-aware word card, EN/JA/KO switching');
   await toggle.check();
   const ruPattern = translationCard.getByText('Согласование подлежащего и сказуемого',{exact:true});
   await ruPattern.waitFor();
@@ -576,7 +615,41 @@ function makeResult(b, reason=null) {
   assert.equal(await translationCard.getByText('Фразовый глагол',{exact:true}).count(),1);
   assert.equal(await translationCard.getByText('Разбор по словам',{exact:true}).count(),1);
   console.log('PASS expression card and paragraph, delayed response ignored on target switch');
+  // Word card remains selected and late RU/JA lookups cannot overwrite a
+  // newer target. A response with a mismatched declared language is rejected.
+  await page.goto(new URL('/books/4',url).href);
+  await page.getByRole('heading',{name:'Русская книга'}).waitFor();
+  await page.locator('[data-pi="0"][data-ti="6"]').click();
+  await page.locator('.meaning .ru[lang=en]').getByText('read',{exact:true}).waitFor();
+  assert.equal(await supplemental.count(),0);
+  waitLookup=true; releaseLookup=null;
+  await language.selectOption('ja');
+  for(let i=0;i<100&&!releaseLookup;i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseLookup);
+  assert.equal(await page.locator('.meaning .ru').count(),0);
+  await language.selectOption('ko');
+  await page.locator('.meaning .ru[lang=ko]').getByText('읽다',{exact:true}).waitFor();
+  releaseLookup();await page.waitForTimeout(100);
+  assert.equal(await page.locator('.meaning .ru').innerText(),'읽다');
+  assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isDisabled(),true);
+  badLookup=true;
+  await language.selectOption('ja');
+  await page.getByText('Сервер вернул карточку без нужной языковой пары.',{exact:true}).waitFor();
+  assert.equal(await page.locator('.meaning .ru').count(),0);
+  await language.selectOption('en');
+  await page.locator('.meaning .ru[lang=en]').getByText('read',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isEnabled(),true);
+  console.log('PASS stale and mismatched word cards rejected; legacy vocabulary protected');
+  await page.goto(new URL('/books/6',url).href);
+  await page.getByRole('heading',{name:'Артикли'}).waitFor();
+  await page.locator('[data-pi="0"][data-ti="0"]').click();
+  await page.getByText('a — неопределённый артикль',{exact:true}).waitFor();
+  await language.selectOption('ja');
+  await page.getByText('a — неопределённый артикль',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).count(),0);
+  assert.equal(await page.locator('.meaning .ru').count(),0);
+  console.log('PASS grammar unchanged when lexical target changes');
   assert.deepEqual(errors,[]);
-  console.log('ALL 26 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
+  console.log('ALL 29 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

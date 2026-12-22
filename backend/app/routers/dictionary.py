@@ -1,4 +1,5 @@
 import logging
+import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,11 +10,12 @@ from .. import kb
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import User
-from ..providers import get_translator
+from ..providers import FallbackTranslator, get_translator
 from ..providers.languages import SourceLanguage, TargetLanguage, default_target, requires_local, supports_local, validate_pair
 from ..config import settings
 from .translate import cached
 from ..providers.cache_key import translation_cache_key
+from ..providers.word_batch import clean_gloss
 from ..context_lookup_schemas import SentenceAlignmentIn
 from ..nlp.expressions import ExpressionMatch
 from ..kb.word_meanings import meanings
@@ -26,6 +28,14 @@ class LookupIn(BaseModel):
     lang: SourceLanguage
     token: dict  # токен из текста книги: s, l, r, ro, p, pl, n, m
     context: str | None = Field(default=None, max_length=500)
+    target_lang: TargetLanguage | None = None
+
+    @model_validator(mode="after")
+    def check_pair(self):
+        if self.target_lang is None:
+            self.target_lang = default_target(self.lang)
+        validate_pair(self.lang, self.target_lang)
+        return self
 
 
 @router.post("/lookup")
@@ -40,29 +50,36 @@ def lookup(body: LookupIn, db: Session = Depends(get_db), user: User = Depends(g
         from ..nlp.en import correct_legacy_token
         tok = correct_legacy_token(tok)
 
-    target = default_target(body.lang)
+    target = body.target_lang or default_target(body.lang)
 
     def mt(word: str, context: str | None) -> tuple[str, str]:
         if requires_local(body.lang, target) and not supports_local(
             settings.translation_provider, settings.translation_fallback.strip().lower(),
         ):
             raise ValueError("This translation pair requires local MADLAD/NLLB providers")
-        translator = get_translator()
-        if body.lang == "ru":
-            # Keep source, target and actual configured model identity separate
-            # from historical Russian-gloss cache keys.
-            key = "word-v2:" + translation_cache_key(word, body.lang, False, target)
-            def compute():
-                text = translator.translate_word(word, body.lang, context, target_lang=target)
-                return {"v": text, "source": translator.name}
-            value = cached(db, key, compute)
-            return value["v"], value["source"]
-        # перевод слова кэшируется по самому слову; Claude учитывает контекст, поэтому ключ включает его
-        key = f"w:{body.lang}:{translator.name}:{word}" + (f":{context}" if translator.name == "claude" and context else "")
-        value = cached(db, key, lambda: {"v": translator.translate_word(word, body.lang, context)})
-        return value["v"], translator.name
+        # Distinguish languages, provider configuration, model and legacy
+        # context-sensitive provider requests. Never read old unscoped keys.
+        remote = "claude" in (settings.translation_provider, settings.translation_fallback.strip().lower())
+        key = "word-v3:" + translation_cache_key(word, body.lang, False, target)
+        if remote:
+            key += json.dumps(context, ensure_ascii=False)
 
-    return kb.resolve(db, body.lang, tok, body.context, mt)
+        def compute():
+            translator = get_translator()
+            if isinstance(translator, FallbackTranslator):
+                text, source = translator.translate_word_with_source(word, body.lang, context, target_lang=target)
+            elif target == "ru" and body.lang in ("ja", "ko"):
+                text, source = translator.translate_word(word, body.lang, context), translator.name
+            else:
+                text, source = translator.translate_word(word, body.lang, context, target_lang=target), translator.name
+            return {"v": clean_gloss(word, text, target), "source": source}
+
+        value = cached(db, key, compute, cacheable=lambda v: bool(v["v"]))
+        if not value["v"]:
+            raise ValueError("No suitable word translation")
+        return value["v"], value["source"]
+
+    return kb.resolve(db, body.lang, tok, body.context, mt, target_lang=target)
 
 
 # This is a separate, optional read request: it never changes the translation

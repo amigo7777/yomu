@@ -182,7 +182,10 @@ export type LookupCard = {
   romanization: string | null;
   pos: string | null;
   translation: string | null;
-  translation_lang?: "en" | "ru";
+  source_lang: Lang;
+  target_lang: TargetLang;
+  translation_lang: TargetLang | null;
+  supplemental_glosses: { lang: TargetLang; values: string[]; dataset_keys: string[] }[];
   supplemental_en?: string[];
   level: string | null;
   grammar: GrammarView | null;
@@ -192,7 +195,7 @@ export type LookupCard = {
     alternatives: { reading: string; translit: string }[];
     guessed: boolean;
   } | null;
-  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null; dataset_key?: string; dataset_version?: string; excluded_alternatives?: string[] }[];
+  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null; dataset_key?: string; dataset_version?: string; glosses?: Partial<Record<TargetLang, string[]>>; excluded_alternatives?: string[] }[];
   parts: { form: string; label: string; kb: GrammarView | null }[];
   kanji: KanjiView[];
   notice: string | null;
@@ -283,8 +286,8 @@ export const api = {
     request<Para[]>(`/books/${id}/paragraphs?offset=${offset}&limit=${limit}`),
 
   dictionarySources: () => request<DictionarySource[]>("/dictionary/sources"),
-  lookup: (lang: Lang, token: Token, context: string) =>
-    request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: context.slice(0, 400) }) }),
+  lookup: (lang: Lang, token: Token, context: string, targetLang: TargetLang = lang === "ru" ? "en" : "ru", signal?: AbortSignal) =>
+    request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: Array.from(context).slice(0, 400).join(""), target_lang: targetLang }), signal }),
   translate: (lang: Lang, text: string, explain: boolean, targetLang: TargetLang = lang === "ru" ? "en" : "ru") =>
     request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain, target_lang: targetLang }) }),
   wordMeanings: (body: WordMeaningsIn, signal?: AbortSignal) =>
