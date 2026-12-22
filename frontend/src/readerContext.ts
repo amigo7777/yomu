@@ -1,7 +1,7 @@
 // Reader offsets are Unicode code points, never DOM/JS UTF-16 indices.
 import type {
   CodepointRange, ContextCandidate, ContextLookupIn, ContextLookupOut, ExpressionLookupIn, ExpressionLookupOut,
-  ExpressionMatch, Lang, Para, TargetLang, Token, TranslateOut,
+  ExpressionMatch, Lang, LookupCard, Para, TargetLang, Token, TranslateOut,
 } from "./api";
 
 export type ParagraphRange = CodepointRange & { pi: number };
@@ -179,6 +179,21 @@ export function expressionsForResponse(input: ExpressionLookupIn, output: Expres
 
 // The server echoes the language pair even for cached translations. Never
 // label an old/mismatched response with the currently selected language.
+// A returned pronunciation is Russian Cyrillic, not a lexical translation.
+export function lookupMatchesLanguage(card: LookupCard, lang: Lang, target: TargetLang, surface: string): boolean {
+  if (card.source_lang !== lang || card.target_lang !== target || card.title !== surface) return false;
+  if (!card.translation) return card.translation_lang === null;
+  return card.kind === "name" ? card.translation_lang === "ru"
+    : card.kind === "word" && card.translation_lang === target;
+}
+
+// Stage 7.7 will make personal vocabulary language-aware. Until then do
+// not store a Japanese/English gloss in a legacy Russian translation slot.
+export function canSaveLookup(card: LookupCard | null, lang: Lang, target: TargetLang, surface: string): boolean {
+  return !!card && lookupMatchesLanguage(card, lang, target, surface) &&
+    card.kind !== "grammar" && target === (lang === "ru" ? "en" : "ru");
+}
+
 export function translationMatchesLanguage(tr: TranslateOut, lang: Lang, targetLang: TargetLang): boolean {
   return tr?.source_lang === lang && tr.target_lang === targetLang && typeof tr.translation === "string";
 }

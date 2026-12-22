@@ -13,7 +13,7 @@ const {
   cpLength, cpSlice, validRange, tokenRanges, wordSelection, phraseSelection, rangeRequest,
   sentenceRequest, relativeSelection, makeContextInput, reuseTranslation,
   responseMatchesInput, suggestedMatch, splitHighlight, translationMatchesLanguage, ContextCache, displayGloss,
-  expressionInput, validatedExpressions, expressionsForResponse,
+  expressionInput, validatedExpressions, expressionsForResponse, lookupMatchesLanguage, canSaveLookup,
 } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("expression range reuses exact sentence and selected occurrence", () => {
@@ -334,4 +334,21 @@ test("context gloss hides excluded import alternatives without mutating raw evid
 test("dictionary display respects explicit exclusions only", () => {
   assert.equal(displayGloss("кни́га; заброни́ровать", ["заброни́ровать"]), "кни́га");
   assert.equal(displayGloss("книга; забронировать"), "книга; забронировать");
+});
+
+test("dictionary cards require exact source, target, surface and actual value language", () => {
+  const card = {kind:"word", source_lang:"ru", target_lang:"ja", title:"книгу", translation:"本", translation_lang:"ja"};
+  assert.equal(lookupMatchesLanguage(card,"ru","ja","книгу"), true);
+  assert.equal(lookupMatchesLanguage(card,"ru","ko","книгу"), false);
+  assert.equal(lookupMatchesLanguage(card,"ru","ja","книга"), false);
+  assert.equal(lookupMatchesLanguage({...card,translation_lang:"en"},"ru","ja","книгу"), false);
+  assert.equal(lookupMatchesLanguage({...card,translation:null,translation_lang:null},"ru","ja","книгу"), true);
+  assert.equal(canSaveLookup(card,"ru","ja","книгу"), false);
+  assert.equal(canSaveLookup({...card,target_lang:"en",translation:"book",translation_lang:"en"},"ru","en","книгу"), true);
+  const name = {kind:"name",source_lang:"ko",target_lang:"en",title:"라쇼몬",translation:"Расёмон",translation_lang:"ru"};
+  assert.equal(lookupMatchesLanguage(name,"ko","en","라쇼몬"), true);
+  assert.equal(canSaveLookup(name,"ko","en","라쇼몬"), false);
+  const grammar = {kind:"grammar",source_lang:"en",target_lang:"ru",title:"The",translation:null,translation_lang:null};
+  assert.equal(lookupMatchesLanguage(grammar,"en","ru","The"), true);
+  assert.equal(canSaveLookup(grammar,"en","ru","The"), false);
 });

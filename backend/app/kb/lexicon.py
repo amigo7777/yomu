@@ -49,13 +49,19 @@ def native_records(db: Session, lang: str, heads: list[str]) -> list[LexicalReco
 
 
 def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None:
-    """Use native lexical data for the current card language, or keep legacy path.
+    """Return compatible lexical data for one explicit gloss language."""
+    return native_cards(db, lang, token).get(target)
 
-    Never reinterpret a gloss in another language as a translation. Keep the
-    existing word-card shape; automatic language switching belongs to stage 7.6.
-    """
+
+def native_cards(db: Session, lang: str, token: dict) -> dict[str, dict]:
+    """One indexed lookup; rank each gloss language independently."""
     records = native_records(db, lang, list(lookup_forms(token, lang)))
     candidates = build_candidates(lang, token, records)
+    return {target: card for target in ("ru", "en", "ja", "ko") if target != lang
+            and (card := _native_card(lang, target, records, candidates)) is not None}
+
+
+def _native_card(lang, target, records, candidates) -> dict | None:
     valid = [c for c in candidates if c.gloss_lang == target and c.reading_match != "mismatch"]
     if not valid:
         return None

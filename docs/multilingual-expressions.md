@@ -74,9 +74,9 @@ Reader: click a component of a registered expression to see its glossary
 without requesting a sentence translation; translate a paragraph or sentence
 with grammatical analysis enabled to see the registered expressions in the
 word breakdown. Direct context phrase matching displays the independent
-glossary as well. Changing target language switches expression glosses, while
-the legacy single-word card remains on its current dictionary language
-(stage 7.6 will address that separately).
+glossary as well. Changing target language switches expression glosses.
+Stage 7.6 also connects ordinary word cards to this selector:
+[Dictionary target language](dictionary-target-language.md).
 
 ## Verification
 

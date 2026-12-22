@@ -70,6 +70,19 @@ class FallbackTranslator:
         return self._call("translate_word", word, lang, context, target_lang=target)
 
 
+    def translate_word_with_source(self, word: str, lang: str, context: str | None,
+                                   *, target_lang: str) -> tuple[str, str]:
+        """Return the actual provider with the result, without shared name state."""
+        validate_pair(lang, target_lang)
+        if requires_local(lang, target_lang) and not supports_local(self.primary.name, self.fallback.name):
+            raise ValueError("This translation pair requires local MADLAD/NLLB providers")
+        kwargs = {} if target_lang == "ru" else {"target_lang": target_lang}
+        try:
+            return self.primary.translate_word(word, lang, context, **kwargs), self.primary.name
+        except Exception as e:
+            log.warning("Word translation failed in %s (%s); trying %s", self.primary.name, e, self.fallback.name)
+            return self.fallback.translate_word(word, lang, context, **kwargs), self.fallback.name
+
     def translate_word_batch(self, words: list[str], lang: str, *, target_lang: str) -> tuple[str, list[str | None]]:
         validate_pair(lang, target_lang)
         if not supports_local(self.primary.name, self.fallback.name):

@@ -15,7 +15,9 @@ from ..nlp.jamo import norm_jamo
 from ..nlp.levels import normalize, match_reading
 from . import english_articles, korean_translit, translit
 from .models import Enrichment, GrammarItem, KanjiEntry, NameEntry
-from .lexicon import native_card
+from .lexicon import native_cards
+from ..providers.languages import default_target, validate_pair
+from ..providers.word_batch import clean_gloss
 
 _KANJI = re.compile(r"[\u3400-\u9fff々]")
 _KATAKANA = re.compile(r"^[\u30a0-\u30ff]+$")
@@ -153,54 +155,30 @@ def _name_card(db: Session, card: dict, tok: dict, s: str) -> dict:
     alts = [
         {"reading": r, "translit": translit.to_cyrillic(r)} for r in dict_reads if r != primary
     ][:4]
+    sound = translit.to_cyrillic(primary) or None
     card.update(
         kind="name", source=source, trust=trust, reading=primary,
-        translation=translit.to_cyrillic(primary),
-        name={"kinds": kinds, "translit": translit.to_cyrillic(primary), "alternatives": alts, "guessed": guessed},
+        translation=sound, translation_lang="ru" if sound else None,
+        name={"kinds": kinds, "translit": sound, "alternatives": alts, "guessed": guessed},
         notice=notice,
     )
     return card
 
 
-def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> dict:
+def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT,
+            *, target_lang: str | None = None) -> dict:
+    target = target_lang or default_target(lang)
+    validate_pair(lang, target)
     s = str(tok.get("s", ""))[:200]
     lemma = str(tok.get("l") or s)[:200]
     pos = str(tok.get("p") or "")
     card: dict = {
         "kind": "word", "source": None, "trust": "auto", "title": s, "lemma": lemma,
         "reading": tok.get("r") or None, "romanization": tok.get("ro") or None, "pos": tok.get("pl") or None,
-        "translation": None, "level": None, "grammar": None, "name": None, "entries": [], "parts": [],
+        "source_lang": lang, "target_lang": target, "translation_lang": None,
+        "supplemental_glosses": [], "translation": None, "level": None, "grammar": None, "name": None, "entries": [], "parts": [],
         "kanji": _kanji(db, s) if lang != "ru" else [], "notice": None,
     }
-
-    if lang == "ru":
-        # Russian-source cards use English glosses consistently with the
-        # personal vocabulary contract. Never return Russian glosses or
-        # Russian-only enrichment as a "translation" of Russian.
-        card["parts"] = _parts(db, lang, tok)
-        card["translation_lang"] = "en"
-        native = native_card(db, lang, tok, "en")
-        if native is not None:
-            card.update(native)
-            card["level"] = None  # there is no Russian proficiency scale yet
-            for entry in card["entries"]:
-                entry["level"] = None
-            return card
-        rows = db.scalars(select(DictEntry).where(
-            DictEntry.lang == lang, DictEntry.headword.in_(list(dict.fromkeys([lemma, s])))
-        ).order_by(DictEntry.id).limit(6)).all()
-        glosses = [g for row in rows for g in (row.glosses or {}).get("en", []) if isinstance(g, str) and g]
-        caution = "Морфологический разбор по словарю; для омонимов возможны другие варианты."
-        if glosses:
-            card.update(translation="; ".join(glosses[:3]), source="dictionary", trust="dictionary", notice=caution)
-            return card
-        try:
-            text, engine = mt(lemma, context)
-            card.update(translation=text, source=f"mt:{engine}", trust="auto",
-                        notice=f"Автоперевод одиночного слова может быть неточным. {caution}")
-        except Exception as e:  # noqa: BLE001
-            card["notice"] = f"Перевод не получен: {e}. {caution}"
-        return card
 
     # An article is a grammatical determination rather than an isolated
     # lexical meaning. Check the actual analyzer POS before any MT/cache.
@@ -232,95 +210,129 @@ def resolve(db: Session, lang: str, tok: dict, context: str | None, mt: MT) -> d
                   else "Кириллическое чтение не определено. Показана романизация, если она доступна.")
         card.update(
             kind="name", source="rules", trust="auto" if guessed else "curated",
-            translation=sound,
+            translation=sound, translation_lang="ru" if sound else None,
             name={"kinds": ["Имя собственное"], "translit": sound, "alternatives": [], "guessed": guessed},
             notice=notice,
         )
         return card
 
-    # 3. Native dictionaries, with Japanese WikDict as a supplement rather
-    # than a replacement for existing compatible Japanese readings.
-    native = native_card(db, lang, tok, "ru")
+    # 3. Rank dictionary senses independently for each language. Never
+    # translate a dictionary gloss through another language or join senses
+    # from independent datasets.
+    native_by_lang = native_cards(db, lang, tok)
+    native = native_by_lang.get(target)
     heads = list(dict.fromkeys([lemma, s]))
-    rows = None
+    rows = []
     if native is None or lang in ("ja", "ko"):
         rows = db.scalars(
             select(DictEntry).where(DictEntry.lang == lang, DictEntry.headword.in_(heads))
             .order_by(DictEntry.level.is_(None), DictEntry.id).limit(6)
         ).all()
+
+    eligible = rows
+    if lang == "ja":
+        def reading_for(row):
+            return ((tok.get("lr") or (tok.get("r") if lemma == s else None))
+                    if row.headword == lemma else tok.get("r"))
+        matched = [r for r in rows if match_reading([r.reading], reading_for(r))]
+        # Exclude an explicitly incompatible reading, but preserve legacy
+        # records whose reading or analyzer lemma reading is unknown.
+        eligible = matched or [r for r in rows if not r.reading or not reading_for(r)]
+    elif lang == "ko":
+        eligible = [r for r in rows if r.headword == lemma] or rows
+
+    def glosses(row, code):
+        return [g for g in (row.glosses or {}).get(code, []) if isinstance(g, str) and g.strip()]
+
+    # Supplementary glosses are labelled by their actual language and dataset.
+    # Do not advertise a relationship to the selected target sense.
+    for code in ("ru", "en", "ja", "ko"):
+        if code in (lang, target):
+            continue
+        alternate = native_by_lang.get(code)
+        values = ([alternate["translation"]] if alternate else []) + [
+            g for r in eligible for g in glosses(r, code)]
+        if values:
+            datasets = sorted({e["dataset_key"] for e in alternate["entries"] if e.get("dataset_key")}) if alternate else []
+            card["supplemental_glosses"].append({
+                "lang": code, "values": list(dict.fromkeys(values))[:6],
+                "dataset_keys": datasets,
+            })
+
     if native is not None and lang in ("ja", "ko"):
-        # Keep existing JLPT/TOPIK metadata separate from new source data.
-        # Only transfer a Japanese level when the reading actually matches.
-        eligible = []
-        if lang == "ja":
-            for row in rows:
-                reading = (tok.get("lr") or (tok.get("r") if lemma == s else None)) if row.headword == lemma else tok.get("r")
-                if match_reading([row.reading], reading):
-                    eligible.append(row)
-            if all(e["dataset_key"] == "wikdict-ja-ru" for e in native["entries"]):
-                # WikDict lacks readings; don't displace a compatible Russian
-                # JMdict/level dictionary sense with an unverified homograph.
-                existing_ru = [r for r in eligible if (r.glosses or {}).get("ru")]
-                if existing_ru:
-                    rows = eligible
-                    native = None
-                elif eligible:
-                    native["supplemental_en"] = list(dict.fromkeys(
-                        g for r in eligible for g in (r.glosses or {}).get("en", [])
-                        if isinstance(g, str) and g.strip()
-                    ))[:6]
-        else:
-            eligible = [r for r in rows if r.headword == lemma]
+        if lang == "ja" and all(e["dataset_key"] == "wikdict-ja-ru" for e in native["entries"]):
+            # WikDict lacks readings: prefer a compatible legacy dictionary
+            # entry only if it actually has a gloss in the requested language.
+            if any(glosses(r, target) for r in matched):
+                native = None
+                eligible = matched
+            elif matched:
+                card["supplemental_en"] = list(dict.fromkeys(
+                    g for r in matched for g in glosses(r, "en")
+                ))[:6]
         if native is not None and not native["level"]:
             native["level"] = next((level for r in eligible if (level := normalize(lang, r.level))), None)
+
     if native is not None:
         card.update(native)
-        if lang == "en":
-            card["level"] = normalize(lang, card["level"])
-            for entry in card["entries"]:
-                entry["level"] = normalize(lang, entry["level"])
-        return card
-    card["entries"] = [
-        {"headword": e.headword, "reading": e.reading, "en": (e.glosses or {}).get("en", []),
-         "ru": (e.glosses or {}).get("ru", []), "level": e.level}
-        for e in rows
-    ]
-    card["level"] = next((e.level for e in rows if e.level), None)
-    if lang == "en":
+    else:
+        card["entries"] = [
+            {"headword": e.headword, "reading": e.reading, "en": glosses(e, "en"),
+             "ru": glosses(e, "ru"), "level": e.level,
+             "glosses": {code: glosses(e, code) for code in ("ru", "en", "ja", "ko")}}
+            for e in eligible
+        ] if lang != "ru" else []
+        card["level"] = next((e.level for e in eligible if e.level), None) if lang != "ru" else None
+        values = [g for e in eligible for g in glosses(e, target)]
+        if values:
+            card.update(translation="; ".join(values[:3]), translation_lang=target,
+                        source="dictionary" if lang in ("en", "ru") else "jmdict", trust="dictionary")
+
+    if lang in ("en", "ru"):
         card["level"] = normalize(lang, card["level"])
         for entry in card["entries"]:
             entry["level"] = normalize(lang, entry["level"])
-    ru = [g for e in card["entries"] for g in e["ru"]]
-    if ru:
-        card.update(translation="; ".join(ru[:3]), source="dictionary" if lang == "en" else "jmdict", trust="dictionary")
+    caution = "Морфологический разбор по словарю; для омонимов возможны другие варианты." if lang == "ru" else ""
+    if card["translation"]:
+        if caution:
+            card["notice"] = " ".join(filter(None, (card["notice"], caution)))
         return card
 
-    gen = _enriched(db, "word", lang, heads)
-    hit = next((gen[h] for h in heads if h in gen), None)
-    if hit:
-        reviewed = hit.status == "reviewed"
-        card.update(translation="; ".join(hit.ru[:3]), source="enrich", trust="curated" if reviewed else "auto")
-        if not reviewed:
-            card["notice"] = "Русское значение сгенерировано моделью по английскому словарю и может быть неточным."
-        return card
+    # Legacy enrichment is explicitly Russian only.
+    if target == "ru":
+        gen = _enriched(db, "word", lang, heads)
+        hit = next((gen[h] for h in heads if h in gen), None)
+        if hit:
+            reviewed = hit.status == "reviewed"
+            card.update(translation="; ".join(hit.ru[:3]), translation_lang="ru",
+                        source="enrich", trust="curated" if reviewed else "auto")
+            if not reviewed:
+                card["notice"] = "Русское значение сгенерировано моделью по английскому словарю и может быть неточным."
+            return card
 
-    # неизвестное слово, написанное катаканой: чаще всего имя или заимствование, машинный перевод тут вреден
-    if lang == "ja" and not rows and _KATAKANA.match(s):
+    # Unknown katakana: retain the existing pronunciation-only card, even
+    # when English is selected. It is not an English dictionary meaning.
+    if lang == "ja" and not rows and not native_by_lang and _KATAKANA.match(s):
         sound = translit.to_cyrillic(s)
         card.update(
-            kind="name", source="rules", trust="auto", translation=sound,
+            kind="name", source="rules", trust="auto", translation=sound, translation_lang="ru" if sound else None,
             name={"kinds": ["Имя или заимствованное слово"], "translit": sound, "alternatives": [], "guessed": False},
             notice="Слова нет в словаре: скорее всего, это имя или заимствование. Показано, как оно звучит.",
         )
         return card
 
-    # 4. Машинный перевод, последний запасной вариант
+    # 4. Direct, target-specific isolated word MT. Do not pass off a
+    # different-language gloss or clearly invalid output as a translation.
+    word = s if lang == "en" and len(tok.get("m") or []) > 1 else lemma
     try:
-        text, engine = mt(s if lang == "en" and len(tok.get("m") or []) > 1 else lemma, context)
-        card.update(translation=text, source=f"mt:{engine}", trust="auto")
-        card["notice"] = "Автоперевод одиночного слова может быть неточным."
-        if card["entries"]:
-            card["notice"] += " Ниже английские значения из словаря."
-    except Exception as e:  # noqa: BLE001
-        card["notice"] = f"Перевод не получен: {e}"
+        text, engine = mt(word, context)
+        text = clean_gloss(word, text, target)
+        if text is None:
+            raise ValueError("Нет подходящего результата")
+        card.update(translation=text, translation_lang=target, source=f"mt:{engine}", trust="auto")
+        card["notice"] = "Словарного значения на выбранном языке нет. Автоперевод одиночного слова может быть неточным."
+    except Exception:  # noqa: BLE001
+        card["notice"] = "Словарного значения на выбранном языке нет. Перевод не получен."
+    if caution:
+        card["notice"] += " " + caution
     return card

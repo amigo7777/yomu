@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, Book, DictionarySource, errMsg, ExpressionLookupIn, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
 import "../kb.css";
 import {
-  ContextCache, cpLength, cpSlice, displayGloss, expressionInput, makeContextInput, phraseSelection, rangeRequest,
+  ContextCache, canSaveLookup, lookupMatchesLanguage, cpLength, cpSlice, displayGloss, expressionInput, makeContextInput, phraseSelection, rangeRequest,
   relativeSelection, responseMatchesInput, reuseTranslation, sentenceAt, sentenceRequest,
   suggestedMatch, tokenRanges, translationMatchesLanguage, wordSelection,
   type ParagraphRange, type SourceSelection, type TextRequest,
@@ -114,6 +114,7 @@ function WordCard(props: {
   tok: Token;
   lang: Lang;
   card: LookupCard | null;
+  targetLang: TargetLang;
   lookupErr: string;
   saved: boolean;
   onSave: () => void;
@@ -123,10 +124,14 @@ function WordCard(props: {
   contextBusy: boolean;
   expression: ExpressionLookupIn | null;
 }) {
-  const { tok, lang, card, lookupErr, saved, onSave, onSentence, onParagraph, onContext, contextBusy } = props;
+  const { tok, lang, card, targetLang, lookupErr, saved, onSave, onSentence, onParagraph, onContext, contextBusy } = props;
   const reading = card?.reading ?? (lang === "ja" ? tok.r : tok.ro);
   const showReading = reading && reading !== tok.s;
-  const canSave = card !== null && card.kind !== "grammar";
+  const canSave = canSaveLookup(card, lang, targetLang, tok.s);
+  const otherGlosses = [...new Set(card?.entries.map(e => displayGloss(
+    (e.glosses?.[targetLang] ?? (targetLang === "en" ? e.en : targetLang === "ru" ? e.ru : [])).join("; "),
+    e.excluded_alternatives,
+  )).filter(g => g && g !== card.translation) ?? [])];
   const nameKinds = card?.name?.kinds.filter(k => k.toLowerCase() !== tok.pl?.toLowerCase()) ?? [];
   return (
     <section className="card" aria-live="polite">
@@ -166,7 +171,10 @@ function WordCard(props: {
       {card?.kind === "name" && card.name && (
         <>
           {nameKinds.length > 0 && <div className="muted small">{nameKinds.join(" / ")}</div>}
-          {card.translation && <p className="translit">{card.translation}</p>}
+          {card.translation && <>
+            <div className="muted small">Чтение кириллицей</div>
+            <p className="translit" lang="ru">{card.translation}</p>
+          </>}
           {card.name.alternatives.length > 0 && (
             <ul className="alt-readings">
               {card.name.alternatives.map((a, i) => (
@@ -182,25 +190,22 @@ function WordCard(props: {
       {card?.kind === "word" && (
         <div className="meaning">
           {card.translation && <>
-            {lang === "ru" && <div className="muted small">Английское значение слова</div>}
-            <div className="ru" lang={lang === "ru" ? "en" : "ru"}>{card.translation}</div>
+            <div className="muted small">{card.source?.startsWith("mt:") ? "Автоперевод" : "Значение"} · {TARGET_LANG_NAME[targetLang]}</div>
+            <div className="ru" lang={card.translation_lang ?? targetLang}>{card.translation}</div>
           </>}
           {card.entries.some(e => e.dataset_key?.startsWith("wikdict-") || e.dataset_key === "krdict-ko") && (
             <>
               {card.entries.some(e => e.dataset_key?.startsWith("wikdict-")) && <div className="muted small">WikDict · <a href={"https://" + lang + ".wiktionary.org/wiki/" + encodeURIComponent(card.lemma)} target="_blank" rel="noreferrer">Wiktionary</a></div>}
               {card.entries.some(e => e.dataset_key === "krdict-ko") && <div className="muted small"><a href="https://krdict.korean.go.kr/rus" target="_blank" rel="noreferrer">KRDict · Национальный институт корейского языка</a></div>}
-              {card.entries.length > 1 && <details className="small">
-                <summary>Другие словарные значения</summary>
-                <ul>{card.entries.slice(1).map((e, i) => <li key={i}>{displayGloss((lang === "ru" ? e.en : e.ru).join("; "), e.excluded_alternatives)}</li>)}</ul>
-              </details>}
             </>
           )}
-          {!!card.supplemental_en?.length && <div className="muted small">
-            Английские значения (отдельный словарь): {card.supplemental_en.join("; ")}
-          </div>}
-          {lang !== "ru" && card.entries.some((e) => e.en.length > 0) && (
-            <div className="muted small">
-              {card.entries.flatMap((e) => e.en).slice(0, 4).join("; ")}
+          {otherGlosses.length > 0 && <details className="small">
+            <summary>Другие словарные значения · {TARGET_LANG_NAME[targetLang]}</summary>
+            <ul>{otherGlosses.map(g => <li key={g} lang={targetLang}>{g}</li>)}</ul>
+          </details>}
+          {card.supplemental_glosses?.filter(g => g.lang !== targetLang && g.lang !== lang && g.values.length > 0).map(g =>
+            <div className="muted small" key={g.lang}>
+              Другой язык словаря · {TARGET_LANG_NAME[g.lang]}{g.dataset_keys.length ? " (" + g.dataset_keys.join(", ") + ")" : ""}: <span lang={g.lang}>{g.values.join("; ")}</span>
             </div>
           )}
         </div>
@@ -227,7 +232,11 @@ function WordCard(props: {
           {card.kanji.map((k) => (
             <div className="kanji-chip" key={k.literal}>
               <span className="lit" lang={lang}>{k.literal}</span>
-              {(k.meanings_ru.length ? k.meanings_ru : k.meanings_en).slice(0, 3).join(", ")}
+              {(() => {
+                const code = targetLang === "en" ? (k.meanings_en.length ? "en" : "ru") : (k.meanings_ru.length ? "ru" : "en");
+                const values = code === "en" ? k.meanings_en : k.meanings_ru;
+                return <span lang={code}>{code !== targetLang && values.length > 0 ? code.toUpperCase() + ": " : ""}{values.slice(0, 3).join(", ")}</span>;
+              })()}
               <div className="muted">
                 {k.on.length > 0 && <span lang="ja">{k.on.slice(0, 2).join("・")} </span>}
                 {k.kun.length > 0 && <span lang="ja">{k.kun.slice(0, 2).join("・")}</span>}
@@ -240,6 +249,8 @@ function WordCard(props: {
       {card?.notice && <p className="notice">{card.notice}</p>}
       {props.expression && <ExpressionLookup key={JSON.stringify(props.expression)} input={props.expression} />}
 
+      {card && card.kind !== "grammar" && !saved && targetLang !== (lang === "ru" ? "en" : "ru") &&
+        <p className="muted small">Для сохранения в личный словарь пока выберите язык: {TARGET_LANG_NAME[lang === "ru" ? "en" : "ru"]}.</p>}
       <div className="actions">
         {card?.kind !== "grammar" && (
           <button className="btn primary small" onClick={onSave} disabled={saved || !canSave}>
@@ -433,18 +444,23 @@ function ReaderBook({ id }: { id: string }) {
     const p = paras[sel.pi];
     const t = p?.tokens[sel.ti];
     if (!t) return;
-    let cancelled = false;
+    const controller = new AbortController();
     setCard(null);
     setLookupErr("");
     api
-      .lookup(book.lang, t, (book.lang === "en" || book.lang === "ru") ? cpSlice(sentenceAt(p, sel.ti, book.lang), 0, 500) : sentenceAt(p, sel.ti, book.lang))
-      .then((r) => !cancelled && setCard(r))
-      .catch((e) => !cancelled && setLookupErr(errMsg(e)));
-    return () => {
-      cancelled = true;
-    };
+      .lookup(book.lang, t, sentenceAt(p, sel.ti, book.lang), targetLang, controller.signal)
+      .then((r) => {
+        if (controller.signal.aborted) return;
+        if (!lookupMatchesLanguage(r, book.lang, targetLang, t.s)) {
+          setLookupErr("Сервер вернул карточку без нужной языковой пары.");
+          return;
+        }
+        setCard(r);
+      })
+      .catch((e) => !controller.signal.aborted && setLookupErr(errMsg(e)));
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, book]);
+  }, [sel, book, targetLang]);
 
   const clearContext = useCallback(() => {
     contextSeq.current++;
@@ -576,6 +592,8 @@ function ReaderBook({ id }: { id: string }) {
 
   function changeTargetLanguage(next: TargetLang) {
     if (!book || next === targetLang || !TARGET_LANGS[book.lang].includes(next)) return;
+    setCard(null);
+    setLookupErr("");
     setTargetLang(next);
     // Keep the exact open text, label and origin. A new translation replaces
     // the old one in the same card; changing language with no card is idle.
@@ -649,7 +667,8 @@ function ReaderBook({ id }: { id: string }) {
     const p = paras[sel.pi];
     const t = p.tokens[sel.ti];
     const lemma = t.l ?? t.s;
-    const first = card?.translation ?? card?.entries[0]?.en[0] ?? null;
+    if (!canSaveLookup(card, book.lang, targetLang, t.s)) return;
+    const first = card?.translation ?? null;
     try {
       await api.addVocab({
         lang: book.lang,
@@ -743,7 +762,8 @@ function ReaderBook({ id }: { id: string }) {
           <WordCard
             tok={tok}
             lang={book.lang}
-            card={card}
+            card={card && lookupMatchesLanguage(card, book.lang, targetLang, tok.s) ? card : null}
+            targetLang={targetLang}
             lookupErr={lookupErr}
             saved={saved.has(tok.l ?? "")}
             onSave={saveWord}

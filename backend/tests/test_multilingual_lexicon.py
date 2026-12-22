@@ -89,6 +89,61 @@ class LexiconTests(unittest.TestCase):
         ]
         self.load(raw)
 
+    def test_selected_language_uses_native_dictionary_and_labels_alternatives(self):
+        self.load()
+        mt = Mock(side_effect=AssertionError("No machine translation expected"))
+        cases = [
+            ("ja", "en", {"s": "手", "l": "手", "r": "て", "p": "名詞"}, "hand; arm"),
+            ("ja", "ru", {"s": "手", "l": "手", "r": "て", "p": "名詞"}, "рука"),
+            ("en", "ja", {"s": "books", "l": "book", "p": "NOUN"}, "本"),
+            ("ru", "ja", {"s": "книгу", "l": "книга", "p": "NOUN"}, "本"),
+            ("ru", "ko", {"s": "книгу", "l": "книга", "p": "NOUN"}, "책"),
+            ("ru", "en", {"s": "книгу", "l": "книга", "p": "NOUN"}, "book"),
+        ]
+        for lang, target, token, expected in cases:
+            with self.subTest(lang=lang, target=target):
+                card = kb.resolve(self.db, lang, token, None, mt, target_lang=target)
+                self.assertEqual((card["source_lang"], card["target_lang"], card["translation_lang"]),
+                                 (lang, target, target))
+                self.assertEqual(card["source"], "dictionary")
+                self.assertIn(expected, card["translation"])
+                self.assertTrue(all(g["lang"] not in (lang, target) for g in card["supplemental_glosses"]))
+                self.assertNotIn("другая форма", str(card))
+        mt.assert_not_called()
+
+    def test_missing_target_uses_direct_mt_not_another_dictionary_language(self):
+        self.load()
+        token = {"s": "책", "l": "책", "p": "NNG"}
+        self.db.add(Enrichment(kind="word", lang="ko", key="책", ru=["книга"], status="reviewed"))
+        self.db.commit()
+        mt = Mock(return_value=("book", "madlad"))
+        card = kb.resolve(self.db, "ko", token, None, mt, target_lang="en")
+        self.assertEqual((card["translation"], card["translation_lang"], card["source"]), ("book", "en", "mt:madlad"))
+        self.assertEqual(card["supplemental_glosses"], [
+            {"lang": "ru", "values": ["книга"], "dataset_keys": ["test-lexicon"]}])
+        mt.assert_called_once_with("책", None)
+        mt.return_value = ("книга", "madlad")
+        card = kb.resolve(self.db, "ko", token, None, mt, target_lang="en")
+        self.assertIsNone(card["translation"])
+        self.assertIsNone(card["translation_lang"])
+        self.assertEqual(card["target_lang"], "en")
+        self.assertIn("Перевод не получен", card["notice"])
+        self.assertEqual(card["supplemental_glosses"][0]["lang"], "ru")
+
+    def test_legacy_reading_and_target_language(self):
+        token = {"s": "手", "l": "手", "r": "て", "p": "名詞"}
+        self.db.add_all([
+            DictEntry(lang="ja", headword="手", reading="て", glosses={"en": ["hand"], "ru": ["рука"]}, level="N5"),
+            DictEntry(lang="ja", headword="手", reading="しゅ", glosses={"en": ["wrong"], "ru": ["другая форма"]}, level="N3"),
+        ])
+        self.db.commit()
+        mt = Mock()
+        card = kb.resolve(self.db, "ja", token, None, mt, target_lang="en")
+        self.assertEqual((card["translation"], card["translation_lang"], card["level"]), ("hand", "en", "N5"))
+        self.assertEqual(card["supplemental_glosses"][0]["values"], ["рука"])
+        self.assertNotIn("wrong", str(card))
+        mt.assert_not_called()
+
     def test_russian_spelling_fallback_reaches_card_and_context(self):
         self.russian_snapshot(("ребено́к", "child", "n"),
                               ("ребено́к", "give birth", "v"))
