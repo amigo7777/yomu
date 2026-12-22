@@ -180,6 +180,23 @@ function makeResult(b, reason=null) {
   const waitMark=async(text)=>{await target.waitFor();assert.equal(await target.textContent(),text)};
   const selectWord=async(el)=>{await el.click();await btn().waitFor();await page.getByRole('button',{name:'Сохранить в словарь'}).waitFor()};
   await selectWord(first);assert.equal(calls.context.length,0);assert.equal(calls.translate.length,0);
+  const supplemental=page.locator('.meaning details.supplemental-glosses');
+  const supplementalLabel=supplemental.locator('summary');
+  await supplementalLabel.waitFor();
+  assert.equal(await supplementalLabel.innerText(),'Значения на других языках');
+  const englishGloss=supplemental.locator('span[lang=en]');
+  assert.equal(await englishGloss.isVisible(),false);
+  const beforeDisclosure={lookup:calls.lookup.length,translate:calls.translate.length,context:calls.context.length};
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'visible'});
+  assert.equal(await englishGloss.innerText(),'hand; arm');
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'hidden'});
+  assert.deepEqual({lookup:calls.lookup.length,translate:calls.translate.length,context:calls.context.length},beforeDisclosure);
+  // Expanding again must not persist to a new selected occurrence.
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'visible'});
+  console.log('PASS supplemental dictionary glosses collapsed by default, expandable locally without API calls');
   await btn().click();await waitMark('руку');
   assert.equal(calls.translate[0].explain,false);assert.equal(calls.translate[0].target_lang,'ru');assert.equal(calls.context[0].target_lang,'ru');assert.equal(calls.context[0].source_start,0);assert.equal(calls.context[0].source_end,1);
   assert.equal(await page.locator('.context-gloss').innerText(),'Предложенное словарное значение · EN\nhand; arm');
@@ -187,7 +204,10 @@ function makeResult(b, reason=null) {
   assert.equal(calls.vocab[0].translation,'рука');
   await btn().click();await waitMark('руку');assert.equal(calls.context.length,1);assert.equal(calls.translate.length,1);
   console.log('PASS explicit click, context match, baseline vocabulary, cache');
-  await second.click();await btn().waitFor();assert.equal(await target.count(),0);await btn().click();await waitMark('способ');
+  await second.click();await btn().waitFor();assert.equal(await target.count(),0);
+  await supplementalLabel.waitFor();
+  assert.equal(await englishGloss.isVisible(),false);
+  await btn().click();await waitMark('способ');
   assert.equal(calls.context[1].source_start,7);assert.equal(calls.context[1].text,method);
   console.log('PASS repeated surface in another sentence');
   await page.locator('[data-paragraph="0"]').evaluate(el=>{
@@ -259,6 +279,9 @@ function makeResult(b, reason=null) {
   // Switching languages keeps the open sentence card and starts exactly one
   // new translation, but does not automatically call contextual inference.
   await first.click();await btn().click();await waitMark('руку');
+  await supplementalLabel.waitFor();
+  await supplementalLabel.click();
+  await englishGloss.waitFor({state:'visible'});
   const beforeSwitch={t:calls.translate.length,c:calls.context.length,l:calls.lookup.length};
   const openCard=await translationCard.elementHandle();
   waitTranslation=true;releaseTranslation=null;
@@ -285,7 +308,14 @@ function makeResult(b, reason=null) {
   assert.equal(calls.translate.at(-1).target_lang,'en');assert.equal(calls.context.at(-1).target_lang,'en');
   assert.equal(calls.translate.length,beforeSwitch.t+1);assert.equal(calls.context.length,beforeSwitch.c+1);
   assert.equal(await page.locator('.context-match-value').innerText(),'hand');
-  assert.equal(await page.locator('.meaning span[lang=ru]').innerText(),'рука');
+  await supplementalLabel.waitFor();
+  const russianGloss=supplemental.locator('span[lang=ru]');
+  assert.equal(await russianGloss.isVisible(),false);
+  await supplementalLabel.click();
+  await russianGloss.waitFor({state:'visible'});
+  assert.equal(await russianGloss.innerText(),'рука');
+  await supplementalLabel.click();
+  await russianGloss.waitFor({state:'hidden'});
   console.log('PASS language switch, English word card and contextual result, Russian gloss labelled separately');
 
   await page.locator('.para').first().hover();
@@ -591,6 +621,7 @@ function makeResult(b, reason=null) {
   await page.getByRole('heading',{name:'Русская книга'}).waitFor();
   await page.locator('[data-pi="0"][data-ti="6"]').click();
   await page.locator('.meaning .ru[lang=en]').getByText('read',{exact:true}).waitFor();
+  assert.equal(await supplemental.count(),0);
   waitLookup=true; releaseLookup=null;
   await language.selectOption('ja');
   for(let i=0;i<100&&!releaseLookup;i++)await new Promise(r=>setTimeout(r,10));
@@ -619,6 +650,6 @@ function makeResult(b, reason=null) {
   assert.equal(await page.locator('.meaning .ru').count(),0);
   console.log('PASS grammar unchanged when lexical target changes');
   assert.deepEqual(errors,[]);
-  console.log('ALL 28 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
+  console.log('ALL 29 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

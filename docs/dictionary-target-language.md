@@ -69,7 +69,10 @@ may still finish after a client abort. The open sentence/paragraph card
 continues to use the previous stage's replacement behavior.
 
 Dictionaries are not available in equal depth for every pair. Other-language
-dictionary glosses remain visible with explicit labels; direct MT is a
+dictionary glosses are available in a collapsed-by-default “Значения на
+других языках” disclosure with explicit language labels. Opening or closing
+it requires no additional API request. It starts closed again on a new word
+selection or target language; direct MT is a
 last resort, not validated dictionary content. This does not add a new
 dictionary dataset, automatic WSD claim, model, environment variable or
 database migration.
@@ -97,7 +100,9 @@ Check reader cards with imported dictionaries on the actual deployment:
 - English book: RU → JA; a/the remain grammar cards.
 - Russian книгу: EN → JA → KO → EN. For missing native target data,
   expect a labelled local auto-translation or unavailable result; English
-  dictionary values can be displayed separately.
+  dictionary values are hidden until “Значения на других языках” is
+  expanded. Select another word or target language and verify it starts
+  closed again.
 - Switch quickly with a request pending; the old language must not replace
   the new result. Save only after returning to the personal dictionary's
   historical language.

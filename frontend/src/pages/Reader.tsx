@@ -132,6 +132,9 @@ function WordCard(props: {
     (e.glosses?.[targetLang] ?? (targetLang === "en" ? e.en : targetLang === "ru" ? e.ru : [])).join("; "),
     e.excluded_alternatives,
   )).filter(g => g && g !== card.translation) ?? [])];
+  const supplementalGlosses = card?.supplemental_glosses?.filter(
+    g => g.lang !== targetLang && g.lang !== lang && g.values.length > 0,
+  ) ?? [];
   const nameKinds = card?.name?.kinds.filter(k => k.toLowerCase() !== tok.pl?.toLowerCase()) ?? [];
   return (
     <section className="card" aria-live="polite">
@@ -203,10 +206,15 @@ function WordCard(props: {
             <summary>Другие словарные значения · {TARGET_LANG_NAME[targetLang]}</summary>
             <ul>{otherGlosses.map(g => <li key={g} lang={targetLang}>{g}</li>)}</ul>
           </details>}
-          {card.supplemental_glosses?.filter(g => g.lang !== targetLang && g.lang !== lang && g.values.length > 0).map(g =>
-            <div className="muted small" key={g.lang}>
-              Другой язык словаря · {TARGET_LANG_NAME[g.lang]}{g.dataset_keys.length ? " (" + g.dataset_keys.join(", ") + ")" : ""}: <span lang={g.lang}>{g.values.join("; ")}</span>
-            </div>
+          {supplementalGlosses.length > 0 && (
+            <details className="small supplemental-glosses" key={JSON.stringify([lang, targetLang, card.title, card.lemma])}>
+              <summary>Значения на других языках</summary>
+              {supplementalGlosses.map(g => (
+                <div className="muted" key={g.lang}>
+                  Другой язык словаря · {TARGET_LANG_NAME[g.lang]}{g.dataset_keys.length ? " (" + g.dataset_keys.join(", ") + ")" : ""}: <span lang={g.lang}>{g.values.join("; ")}</span>
+                </div>
+              ))}
+            </details>
           )}
         </div>
       )}
