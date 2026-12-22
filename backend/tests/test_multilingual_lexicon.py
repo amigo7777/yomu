@@ -22,6 +22,7 @@ from app.context_lookup_schemas import ContextLookupIn
 from app.routers.context_lookup import context_lookup
 from app.nlp.wsd.context import build_context, word_occurrences
 from app.nlp.wsd.resolver import WordSenseDisambiguator
+from app.nlp.dictionary_candidates import lookup_forms
 
 MODELS = (DictionaryDataset, DictionaryLexeme, DictionarySense, DictionaryGloss)
 
@@ -77,6 +78,80 @@ class LexiconTests(unittest.TestCase):
 
     def count(self, model):
         return self.db.scalar(select(func.count()).select_from(model))
+
+    def russian_snapshot(self, *entries):
+        raw = payload()
+        raw["dataset"]["key"] = "wikdict-ru-en"
+        raw["entries"] = [
+            {"external_id": f"ru-{i}", "lang": "ru", "headword": headword,
+             "senses": [{"pos": pos, "glosses": [{"lang": "en", "text": gloss}]}]}
+            for i, (headword, gloss, pos) in enumerate(entries)
+        ]
+        self.load(raw)
+
+    def test_russian_spelling_fallback_reaches_card_and_context(self):
+        self.russian_snapshot(("ребено́к", "child", "n"),
+                              ("ребено́к", "give birth", "v"))
+        text = "Дети читают."
+        occurrences = word_occurrences(text, nlp.analyze("ru", text))
+        token = occurrences[0].token
+        self.assertEqual(token["l"], "ребёнок")
+        # Existing exact queries remain exact.
+        self.assertEqual(native_records(self.db, "ru", ["ребёнок", "ребенок", "ребе́нок"]), [])
+        cs = DictionaryCandidateGenerator(self.db).generate("ru", token)
+        candidate, = cs
+        self.assertEqual((candidate.headword, candidate.form_match, candidate.gloss),
+                         ("ребено́к", "lemma_yo_variant", "child"))
+        mt = Mock(side_effect=AssertionError("no MT"))
+        card = kb.resolve(self.db, "ru", token, None, mt)
+        self.assertEqual(card["translation"], "child")
+        self.assertIn("варианту написания", card["notice"])
+        self.assertEqual(card["entries"][0]["headword"], candidate.headword)
+        ctx = build_context(text, "ru", occurrences, 0,
+                            translation="The children read.", target_lang="en")
+        result = WordSenseDisambiguator().resolve(ctx, cs)
+        self.assertEqual(result.status, "suggested")
+        self.assertEqual(result.assessments[0].matches[0].target_text, "children")
+        body = ContextLookupIn(lang="ru", text=text, source_start=0, source_end=4,
+                               target_lang="en", translation="The children read.")
+        output = context_lookup(body, db=self.db, user=Mock()).model_dump(mode="json")
+        self.assertEqual(output["status"], "suggested")
+        self.assertEqual(output["lexical"]["assessments"][0]["candidate"]["form_match"], "lemma_yo_variant")
+        mt.assert_not_called()
+
+    def test_russian_spelling_tier_priority_and_homonym_preservation(self):
+        self.russian_snapshot(("ребёнок", "child", "n"), ("ребено́к", "other", "n"),
+                              ("ребё́нок", "infant", "n"), ("ёлка", "wrong POS", "v"),
+                              ("ё́лка", "fir tree", "n"), ("елка", "other tree", "n"),
+                              ("за́мок", "castle", "n"), ("замо́к", "lock", "n"),
+                              ("всё", "everything", "pronoun"))
+        generator = DictionaryCandidateGenerator(self.db)
+        def find(lemma):
+            return generator.generate("ru", {"s": lemma, "l": lemma, "p": "NOUN"})
+        self.assertEqual([(c.headword, c.form_match) for c in find("ребёнок")],
+                         [("ребёнок", "lemma_and_surface")])
+        self.assertEqual([(c.headword, c.form_match) for c in find("ёлка")],
+                         [("ё́лка", "lemma_stress_variant")])
+        self.assertEqual({(c.headword, c.gloss) for c in find("замок")},
+                         {("за́мок", "castle"), ("замо́к", "lock")})
+        self.assertEqual([c.gloss for c in find("за́мок")], ["castle"])
+        self.assertEqual(find("все"), [])
+        self.assertEqual(find("несуществующее"), [])
+
+    def test_russian_spelling_keys_bounded_and_native_only(self):
+        token = {"s": "Дети", "l": "ребёнок", "p": "NOUN"}
+        self.assertEqual(lookup_forms(token, "en"), lookup_forms(token))
+        forms = lookup_forms(token, "ru")
+        self.assertEqual(forms["ребе\u0341нок"], "lemma_yo_variant")
+        self.assertEqual(forms["ребё́нок"], "lemma_stress_variant")
+        self.assertNotIn("всё", lookup_forms({"s": "все"}, "ru"))
+        self.assertNotIn("Де́ти", forms)
+        self.assertLessEqual(len(forms), 44)
+        for lemma in ("а" * 11, "б" * 33, "два слова"):
+            self.assertEqual(lookup_forms({"s": lemma}, "ru"), {lemma: "lemma_and_surface"})
+        self.db.add(DictEntry(lang="ru", headword="ребено́к", glosses={"en": ["child"]}))
+        self.load()
+        self.assertEqual(DictionaryCandidateGenerator(self.db).generate("ru", token), [])
 
     def test_import_preserves_multilingual_sense_and_ids(self):
         result = self.load()
@@ -157,6 +232,31 @@ class LexiconTests(unittest.TestCase):
         self.assertEqual({o["sense_position"] for o in origins}, {0, 2})
         self.assertEqual({o["external_id"] for o in origins}, {"ja-hand"})
         self.assertTrue(all(o["dataset_key"] == "test-lexicon" and o["gloss_ids"] for o in origins))
+
+    def test_wikdict_mixed_gloss_guard_in_card_paragraph_and_context_api(self):
+        raw = payload()
+        raw["dataset"]["key"] = "wikdict-en-ru"
+        raw["entries"] = [{"external_id": "book-n", "lang": "en", "headword": "book",
+                           "senses": [{"pos": "n", "glosses": [
+                               {"lang": "ru", "text": "кни́га"}, {"lang": "ru", "text": "заброни́ровать"}]}]}]
+        self.load(raw)
+        token = {"s": "book", "l": "book", "p": "NOUN"}
+        card = kb.resolve(self.db, "en", token, None, Mock(side_effect=AssertionError("no MT")))
+        self.assertEqual(card["translation"], "кни́га")
+        self.assertEqual(card["entries"][0]["ru"], ["кни́га; заброни́ровать"])
+        self.assertEqual(card["entries"][0]["excluded_alternatives"], ["заброни́ровать"])
+        body = ContextLookupIn(lang="en", text="I read a book.", source_start=9, source_end=13,
+                               target_lang="ru", translation="Я забронировал комнату.")
+        output = context_lookup(body, db=self.db, user=Mock()).model_dump(mode="json")
+        self.assertEqual(output["status"], "unresolved")
+        row, = output["lexical"]["assessments"]
+        self.assertEqual(row["excluded_alternatives"], ["заброни́ровать"])
+        self.assertEqual(row["candidate"]["gloss"], "кни́га; заброни́ровать")
+        with patch("app.kb.word_meanings._fill_missing"):
+            paragraph = meanings(self.db, "en", "I read a book.", "ru", "Я забронировал комнату.", None, 0)
+        word = next(w for w in paragraph["words"] if w["lemma"] == "book")
+        self.assertEqual((word["kind"], word["text"]), ("dictionary", "кни́га"))
+        self.assertEqual(self.count(DictionaryGloss), 2)
 
     def test_native_other_language_does_not_hide_legacy_gloss(self):
         raw = payload()

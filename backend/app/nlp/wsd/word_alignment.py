@@ -13,6 +13,7 @@ from ..alignment.base import EmbeddingProvider
 from ..dictionary_candidates import DictionaryCandidate
 from .context import TargetContext, WordContext, WordOccurrence, word_occurrences
 from .resolver import WSDResult, WordSenseDisambiguator
+from .senses import evidence_gloss, preferred_candidate, same_sense
 from .semantic import (
     SemanticRanker, SemanticRankingResult, _alternatives, _cosine, _normalized_vectors,
 )
@@ -227,7 +228,9 @@ class WordPhraseAligner:
         else:
             prior = {}
 
-        groups = {i: lexical.assessments[i].candidate.gloss.strip() for i in compatible}
+        candidates = [a.candidate for a in lexical.assessments]
+        groups = {i: evidence_gloss(candidates[i], lexical.assessments[i].excluded_alternatives).strip()
+                  for i in compatible}
         alternatives = {i: _alternatives(group) for i, group in groups.items()}
         texts = list(dict.fromkeys([source] + [span.text for span in spans]
                                    + list(groups.values()) + [v for parts in alternatives.values() for v in parts]))
@@ -289,10 +292,11 @@ class WordPhraseAligner:
         candidate_margin = None
         if top.candidate_scores:
             pair = top.candidate_scores[0]
-            alternatives_on_span = top.candidate_scores[1:]
+            alternatives_on_span = [r for r in top.candidate_scores[1:]
+                                    if not same_sense(candidates, pair.candidate_index, r.candidate_index)]
             candidate_margin = pair.score-alternatives_on_span[0].score if alternatives_on_span else None
             previous = (lexical.suggested_index, semantic.suggested_index if semantic else None)
-            if any(index is not None and index != pair.candidate_index for index in previous):
+            if any(index is not None and not same_sense(candidates, index, pair.candidate_index) for index in previous):
                 candidate_reason = "context_span_candidate_conflict"
             elif candidate_margin is None:
                 candidate_reason = "no_competing_candidate"
@@ -301,7 +305,8 @@ class WordPhraseAligner:
             elif semantic is not None and semantic.reason in ("reading_semantic_conflict", "conflicting_reading_evidence"):
                 candidate_reason = "reading_conflict"
             else:
-                suggestion, candidate_reason = pair.candidate_index, "span_candidate_margin_met"
+                suggestion = preferred_candidate(candidates, [r.candidate_index for r in top.candidate_scores], target.lang)
+                candidate_reason = "span_candidate_margin_met"
         return result("suggested", "span_threshold_and_margin_met", suggested_span=top.span,
                       suggested_candidate_index=suggestion, candidate_reason=candidate_reason,
                       candidate_margin=candidate_margin, **details)

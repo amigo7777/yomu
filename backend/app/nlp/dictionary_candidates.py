@@ -59,22 +59,58 @@ class DictionaryCandidate:
     reading: str | None
     gloss_lang: str
     gloss: str
-    form_match: str  # lemma | surface | lemma_and_surface
+    form_match: str  # lemma | surface | lemma_and_surface | lemma_stress_variant | lemma_yo_variant
     reading_match: str  # match | mismatch | unknown; never a semantic score
     origins: tuple[CandidateOrigin, ...]
 
 
-def lookup_forms(token: dict) -> dict[str, str]:
-    """Exact indexed search keys. Do not query arbitrary constituent morphemes."""
+_STRESS_MARKS = ("\u0301", "\u0341")
+_RU_VOWELS = frozenset("аеёиоуыэюя")
+_FORM_TIERS = {"lemma_stress_variant": 1, "lemma_yo_variant": 2}
+
+
+def _russian_lemma_variants(lemma: str) -> Iterable[tuple[str, str]]:
+    """Bounded exact-index keys, not a fuzzy search or a new dictionary entry.
+
+    Never guess ё from е: the analyzer's lemma may be a different word.
+    Preserve explicit stress if present; for an unaccented lemma, try single
+    accents at vowel positions. Keep the original headword in provenance.
+    """
+    normalized = unicodedata.normalize("NFC", lemma)
+    plain = normalized.replace("\u0301", "")
+    if (len(plain) > 32 or not re.fullmatch(r"[а-яё]+(?:-[а-яё]+)*", plain)
+            or sum(c in _RU_VOWELS for c in plain) > 10):
+        return
+    for spelling, tier in ((normalized, "lemma_stress_variant"),
+                           (normalized.replace("ё", "е"), "lemma_yo_variant")):
+        if tier == "lemma_yo_variant" and spelling == normalized:
+            continue
+        base = spelling.replace("\u0301", "")
+        yield base, tier
+        if "\u0301" in spelling:
+            yield spelling, tier
+            yield spelling.replace("\u0301", "\u0341"), tier
+        else:
+            for i, char in enumerate(base):
+                if char in _RU_VOWELS:
+                    for mark in _STRESS_MARKS:
+                        yield base[:i + 1] + mark + base[i + 1:], tier
+
+
+def lookup_forms(token: dict, lang: str | None = None) -> dict[str, str]:
+    """Exact indexed keys; optional native Russian spelling fallbacks."""
     surface = token.get("s")
     if not isinstance(surface, str) or not surface.strip() or len(surface) > 200:
         return {}
     lemma = token.get("l")
     if not isinstance(lemma, str) or not lemma.strip() or len(lemma) > 200:
         lemma = surface
-    if lemma == surface:
-        return {lemma: "lemma_and_surface"}
-    return {lemma: "lemma", surface: "surface"}
+    forms = ({lemma: "lemma_and_surface"} if lemma == surface
+             else {lemma: "lemma", surface: "surface"})
+    if lang == "ru":
+        for variant, kind in _russian_lemma_variants(lemma):
+            forms.setdefault(variant, kind)
+    return forms
 
 
 def _reading_key(lang: str, reading: str | None) -> str | None:
@@ -191,10 +227,14 @@ def build_candidates(
     Reading mismatches are retained: the analyzer and current import are imperfect.
     No bilingual sense pairing, model calls, or semantic ranking occurs here.
     """
-    forms = lookup_forms(token)
+    forms = lookup_forms(token, lang)
     grouped: dict[tuple[str, str | None, str, str], list[CandidateOrigin]] = {}
     for row in records:
         if row.headword not in forms or not _compatible_pos(lang, token, row):
+            continue
+        # Spelling fallback belongs only to native lexicons. Do not broaden
+        # lookup of legacy or automatically enriched rows.
+        if forms[row.headword] in _FORM_TIERS and row.source != "lexicon":
             continue
         if row.source == "enrichment" and row.status not in ("auto", "reviewed"):
             continue
@@ -225,6 +265,11 @@ def build_candidates(
             _reading_match(lang, token, forms[headword], reading),
             tuple(sorted(origins, key=lambda origin: (origin.source, origin.entry_id, origin.sense_id or 0, origin.gloss_index))),
         ))
+    # Prefer the strongest available spelling tier after POS/gloss validation.
+    # Do not mix an exact word with a potentially homonymous ё/e alias.
+    if candidates:
+        best_tier = min(_FORM_TIERS.get(c.form_match, 0) for c in candidates)
+        candidates = [c for c in candidates if _FORM_TIERS.get(c.form_match, 0) == best_tier]
     # Deterministic lexical ordering, not a probability or a selected meaning.
     return sorted(candidates, key=lambda c: (
         {"match": 0, "unknown": 1, "mismatch": 2}[c.reading_match],

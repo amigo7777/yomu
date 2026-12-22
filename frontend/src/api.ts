@@ -123,7 +123,7 @@ export type ContextLookupOut = {
     target_status: string;
     target: (CodepointRange & { lang: string; text: string; scope: string; provenance: string }) | null;
   };
-  lexical: { assessments: { candidate: ContextCandidate }[] };
+  lexical: { assessments: { candidate: ContextCandidate; excluded_alternatives?: string[] }[] };
   word_alignment: {
     status: string;
     reason: string;
@@ -177,7 +177,7 @@ export type LookupCard = {
     alternatives: { reading: string; translit: string }[];
     guessed: boolean;
   } | null;
-  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null; dataset_key?: string; dataset_version?: string }[];
+  entries: { headword: string; reading: string | null; en: string[]; ru: string[]; level: string | null; dataset_key?: string; dataset_version?: string; excluded_alternatives?: string[] }[];
   parts: { form: string; label: string; kb: GrammarView | null }[];
   kanji: KanjiView[];
   notice: string | null;

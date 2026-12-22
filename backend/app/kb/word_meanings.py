@@ -13,6 +13,7 @@ from ..models import TranslationCache
 from ..nlp.dictionary_candidates import DictionaryCandidate, source_sense_order
 from ..nlp.wsd.context import build_context, word_occurrences
 from ..nlp.wsd.resolver import WordSenseDisambiguator
+from ..nlp.wsd.senses import evidence_gloss, excluded_alternatives
 from ..providers import get_translator
 from ..providers.cache_key import translation_cache_key
 from ..providers.languages import LOCAL_PROVIDERS, supports_local
@@ -67,7 +68,7 @@ def _dictionary(candidates: list[DictionaryCandidate], target: str) -> tuple[str
                 c.form_match == "surface")
     valid.sort(key=lambda c: (rank(c), source_sense_order(c)))
     preferred = [c for c in valid if rank(c) == rank(valid[0])]
-    text = "; ".join(list(dict.fromkeys(c.gloss for c in preferred))[:2])
+    text = "; ".join(list(dict.fromkeys(evidence_gloss(c, excluded_alternatives(c)) for c in preferred))[:2])
     source = "dictionary" if all(any(o.source in ("dictionary", "lexicon") for o in c.origins) for c in preferred[:2]) else "enrichment"
     return text, source
 
@@ -144,6 +145,7 @@ def meanings(db: Session, lang: str, text: str, target: str, translation: str,
     page = occurrences[offset:offset+PAGE_SIZE]
     candidates = DictionaryCandidateGenerator(db).generate_many(lang, [o.token for o in page])
     words = []
+    resolver = WordSenseDisambiguator()
     missing = defaultdict(list)
     for i, (occ, choices) in enumerate(zip(page, candidates), offset):
         tok = occ.token
@@ -158,7 +160,7 @@ def meanings(db: Session, lang: str, text: str, target: str, translation: str,
             try:
                 context = build_context(text, lang, occurrences, i, translation=translation,
                                         target_lang=target, alignment=alignment)
-                evidence = WordSenseDisambiguator().resolve(context, choices)
+                evidence = resolver.resolve(context, choices)
                 if evidence.status == "suggested" and evidence.suggested_index is not None:
                     assessment = evidence.assessments[evidence.suggested_index]
                     matches = list(dict.fromkeys(m.target_text for m in assessment.matches))

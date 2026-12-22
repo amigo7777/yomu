@@ -112,6 +112,8 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
     try:
         value = cached(db, key, compute,
                        cacheable=lambda value: not align or value.get("alignment") is not None)
+        if body.lang == "ko" and isinstance(value.get("words"), list):
+            value = {**value, "words": grammar.correct_cached_ko_words(value["words"])}
         # Add language metadata on read, including legacy Russian cache entries.
         return {**value, "source_lang": body.lang, "target_lang": target_lang}
     except RuntimeError as e:

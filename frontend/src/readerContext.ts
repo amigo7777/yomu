@@ -187,6 +187,13 @@ export function responseMatchesInput(input: ContextLookupIn, result: ContextLook
       target.text === cpSlice(input.translation, target.start, target.end)));
 }
 
+// Preserve raw dictionary/API evidence while hiding only explicit exclusions.
+export function displayGloss(gloss: string, excluded: readonly string[] = []): string {
+  return excluded.length
+    ? gloss.split(";").map(v => v.trim()).filter(v => v && !excluded.includes(v)).join("; ")
+    : gloss;
+}
+
 // Never infer a highlight from ranked_spans[0], lexical.suggested_index, or text.find().
 export function suggestedMatch(input: ContextLookupIn, result: ContextLookupOut): SuggestedMatch | null {
   if (!responseMatchesInput(input, result) || result.status !== "suggested" ||
@@ -199,8 +206,13 @@ export function suggestedMatch(input: ContextLookupIn, result: ContextLookupOut)
       !span || !validRange(input.translation, span) || !contains(target, span) ||
       span.text !== cpSlice(input.translation, span.start, span.end)) return null;
   const i = result.word_alignment.suggested_candidate_index;
-  const candidate = input.source_kind === "word" && Number.isInteger(i) && i! >= 0
-    ? result.lexical?.assessments?.[i!]?.candidate ?? null : null;
+  const assessment = input.source_kind === "word" && Number.isInteger(i) && i! >= 0
+    ? result.lexical?.assessments?.[i!] : undefined;
+  const raw = assessment?.candidate;
+  const excluded = assessment?.excluded_alternatives ?? [];
+  const candidate = raw && excluded.length
+    ? { ...raw, gloss: displayGloss(raw.gloss, excluded) }
+    : raw ?? null;
   return { span, candidate: candidate?.reading_match !== "mismatch" && candidate?.gloss ? candidate : null };
 }
 

@@ -3,7 +3,7 @@ import re
 from kiwipiepy import Kiwi
 from korean_romanizer.romanizer import Romanizer
 
-from .grammar import KO_TAG, ko_morph_label
+from .grammar import KO_TAG, ko_morph_label, correct_ko_token
 from .jamo import norm_jamo
 
 _kiwi = Kiwi()
@@ -61,7 +61,7 @@ def analyze(text: str) -> list[dict]:
         }
         if head == "NNP":
             tok["n"] = "proper"
-        out.append(tok)
+        out.append(correct_ko_token(tok))
     if pos < len(text):
         out.append({"s": text[pos:], "t": "x"})
     return out

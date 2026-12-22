@@ -12,6 +12,7 @@ from ..alignment.base import EmbeddingProvider
 from ..dictionary_candidates import DictionaryCandidate
 from .context import WordContext
 from .resolver import CandidateAssessment, WSDResult, WordSenseDisambiguator
+from .senses import alternatives as _alternatives, evidence_gloss, preferred_candidate, same_sense
 
 
 @dataclass(frozen=True)
@@ -88,12 +89,6 @@ def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
     return max(-1.0, min(1.0, sum(x*y for x, y in zip(a, b))))
 
 
-def _alternatives(gloss: str) -> tuple[str, ...]:
-    # The existing importer joins alternatives with ';'. Do not split comma
-    # phrases or pair EN/RU glosses by index; those are not validated sense IDs.
-    return tuple(dict.fromkeys(part.strip() for part in gloss.split(";") if part.strip()))
-
-
 def _lexical_evidence(assessment: CandidateAssessment) -> float:
     if assessment.status != "supported":
         return 0.0
@@ -135,7 +130,8 @@ class SemanticRanker:
         target_text = target.text if narrow else None
         # Include the complete group even when an alternative is shared by
         # multiple senses, otherwise their semantic scores could be identical.
-        groups = [a.candidate.gloss.strip() for a in lexical.assessments]
+        candidates = [a.candidate for a in lexical.assessments]
+        groups = [evidence_gloss(a.candidate, a.excluded_alternatives).strip() for a in lexical.assessments]
         alternatives = [_alternatives(g) for g in groups]
         if not all(g and parts for g, parts in zip(groups, alternatives)):
             return result("unresolved", "empty_gloss")
@@ -177,7 +173,11 @@ class SemanticRanker:
         ranked = tuple(sorted(rows, key=lambda row: (not row.eligible, -row.score, row.candidate_index)))
         eligible = [r for r in ranked if r.eligible]
         top = eligible[0] if eligible else None
-        margin = top.score-eligible[1].score if len(eligible) >= 2 else None
+        # Compare distinct senses, not two language representations of the
+        # same explicitly identified native sense. Keep all original scores.
+        competitor = next((r for r in eligible[1:] if not same_sense(
+            candidates, top.candidate_index, r.candidate_index)), None) if top else None
+        margin = top.score-competitor.score if competitor is not None else None
         details = dict(ranked=ranked, top_index=top.candidate_index if top else None, margin=margin,
                        embedding_text_count=count)
         if top is None:
@@ -187,7 +187,7 @@ class SemanticRanker:
                           **details)
         if context.repeated_in_sentence:
             return result("ambiguous", "repeated_lemma_in_sentence", **details)
-        if lexical.suggested_index is not None and lexical.suggested_index != top.candidate_index:
+        if lexical.suggested_index is not None and not same_sense(candidates, lexical.suggested_index, top.candidate_index):
             return result("ambiguous", "lexical_semantic_conflict", **details)
         if any(not r.eligible and r.score > top.score for r in ranked):
             return result("ambiguous", "reading_semantic_conflict", **details)
@@ -199,4 +199,5 @@ class SemanticRanker:
             return result("unresolved", "low_semantic_similarity", **details)
         if margin < p.min_margin:
             return result("ambiguous", "small_score_margin", **details)
-        return result("suggested", "semantic_threshold_and_margin_met", suggested_index=top.candidate_index, **details)
+        suggestion = preferred_candidate(candidates, [r.candidate_index for r in eligible], target.lang)
+        return result("suggested", "semantic_threshold_and_margin_met", suggested_index=suggestion, **details)
