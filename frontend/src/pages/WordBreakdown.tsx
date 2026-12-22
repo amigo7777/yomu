@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, Lang, TranslateOut, WordMeaning } from "../api";
+import { api, ExpressionMatch, Lang, TranslateOut, WordMeaning } from "../api";
 import type { TextRequest } from "../readerContext";
 import { validMeaningsPage } from "../wordMeanings";
+import { validatedExpressions } from "../readerContext";
+import { ExpressionList } from "./ExpressionList";
 
 function Meaning({ value }: { value: WordMeaning }) {
   if (!value.text || !value.lang) return <div className="muted small">{value.source === "busy" ? "Модель занята. Попробуйте позже." : "Значение не найдено"}</div>;
@@ -19,6 +21,7 @@ function Meaning({ value }: { value: WordMeaning }) {
 
 export default function WordBreakdown({ req, tr, lang }: { req: TextRequest; tr: TranslateOut; lang: Lang }) {
   const [values, setValues] = useState<WordMeaning[]>([]);
+  const [expressions, setExpressions] = useState<ExpressionMatch[]>([]);
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [next, setNext] = useState<number | null>(null);
@@ -36,6 +39,7 @@ export default function WordBreakdown({ req, tr, lang }: { req: TextRequest; tr:
         throw new Error("Word meanings do not match translation");
       }
       setValues(previous => [...previous.slice(0, offset), ...result.words]);
+      if (offset === 0) setExpressions(validatedExpressions(req.text, lang, req.targetLang, result.expressions));
       setNext(result.next_offset);
     }).catch(() => {
       if (!controller.signal.aborted) setFailed(true);
@@ -47,6 +51,7 @@ export default function WordBreakdown({ req, tr, lang }: { req: TextRequest; tr:
 
   return <details open>
     <summary>Разбор по словам</summary>
+    <ExpressionList values={expressions} />
     {loading && <p className="muted small" role="status">Загружаю значения слов…</p>}
     {failed && <div>
       <p className="muted small">Значения слов недоступны. Морфологический разбор сохранён.</p>

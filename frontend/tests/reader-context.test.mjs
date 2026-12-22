@@ -13,7 +13,38 @@ const {
   cpLength, cpSlice, validRange, tokenRanges, wordSelection, phraseSelection, rangeRequest,
   sentenceRequest, relativeSelection, makeContextInput, reuseTranslation,
   responseMatchesInput, suggestedMatch, splitHighlight, translationMatchesLanguage, ContextCache, displayGloss,
+  expressionInput, validatedExpressions, expressionsForResponse,
 } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+
+test("expression range reuses exact sentence and selected occurrence", () => {
+  const q = para([x("🐈 "), w("He"), x(" "), w("gave"), x(" "), w("up"), x(". "), w("She"), x(" "), w("gave"), x(" "), w("up"), x(".")]);
+  // Old books may not have server sentence ranges; bounded exact paragraph fallback.
+  const selection = wordSelection(q, 4, 9);
+  const input = expressionInput(q, selection, "en", "ja");
+  assert.equal(input.source_start, 18);
+  assert.equal(input.source_end, 22);
+  assert.equal(input.text, q.text);
+  assert.equal(input.target_lang, "ja");
+  assert.equal(expressionInput({...q, text:"changed"}, selection, "en", "ja"), null);
+});
+
+test("expression candidates reject stale offsets, target language and unrelated occurrences", () => {
+  const text = "🐈 He gave up. She gave up.";
+  const input = {lang:"en", target_lang:"ru", text, source_start:18, source_end:22, offset_encoding:"unicode_codepoint"};
+  const row = {id:"en-give-up", source_lang:"en", canonical:"give up", surface:"gave up", start:18, end:25,
+    kind:"phrasal_verb", gloss_lang:"ru", gloss:"сдаться", status:"candidate", source:"yomu_expression_lexicon", version:"1"};
+  const output = {source_lang:"en", target_lang:"ru", source_start:18, source_end:22,
+    offset_encoding:"unicode_codepoint", expressions:[row]};
+  assert.deepEqual(expressionsForResponse(input, output), [row]);
+  assert.deepEqual(expressionsForResponse(input, {...output, target_lang:"ja"}), []);
+  assert.deepEqual(expressionsForResponse(input, {...output, source_start:5}), []);
+  for (const bad of [{...row, start:5, end:12}, {...row, end:26}, {...row, status:"suggested"},
+                     {...row, gloss_lang:"ja"}, {...row, surface:"give up"}, {...row, gloss:""}]) {
+    assert.deepEqual(expressionsForResponse(input, {...output, expressions:[bad]}), []);
+  }
+  assert.deepEqual(validatedExpressions(text,"en","ru",undefined), []);
+  assert.deepEqual(validatedExpressions(text,"en","ru",[row,row]), []);
+});
 
 const w = (s, m) => ({ s, t: "w", l: s, ...(m ? { m: m.map(f => ({ f })) } : {}) });
 const x = s => ({ s, t: "x" });

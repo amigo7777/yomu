@@ -25,6 +25,11 @@ russian.sentences = [{index:0,start:0,end:10,text:'г. Москва.'},{index:1,
 const koName=para(0,[{...w('라쇼몬'),r:'',ro:'rasyomon',p:'NNP',pl:'имя собственное',n:'proper'}]);
 const articlePara=para(0,[{...w('A','a'),r:'',ro:'',p:'DET',pl:'определитель'},x(' '),w('book'),x('. '),{...w('The','the'),r:'',ro:'',p:'DET',pl:'определитель'},x(' '),w('book'),x('.')]);
 articlePara.sentences=[{index:0,start:0,end:7,text:'A book.'},{index:1,start:8,end:17,text:'The book.'}];
+const idiom=para(0,[w('He','he'),x(' '),w('gave','give'),x(' '),w('up'),x('.')]);
+idiom.sentences=[{index:0,start:0,end:11,text:'He gave up.'}];
+const idiomWordInfo=idiom.tokens.filter(t=>t.t==='w').map(t=>({surface:t.s,lemma:t.l,reading:'',romanization:'',pos:'слово',level:null,parts:[]}));
+const expression = target => ({id:'en-give-up', source_lang:'en', canonical:'give up', surface:'gave up', start:3,end:10,
+  kind:'phrasal_verb',gloss_lang:target,gloss:target==='ja'?'諦める・やめる':'сдаться; отказаться',status:'candidate',source:'yomu_expression_lexicon',version:'1'});
 const book = {id:1,title:'Проверка контекстного Reader',lang:'ja',visibility:'private',status:'ready',error:null,paragraphs_count:4,is_owner:false,created_at:'2026-12-17'};
 const card = {kind:'word',source:'dict',trust:'dictionary',title:'手',lemma:'手',reading:'て',romanization:'te',pos:'существительное',translation:'рука',level:'N5',grammar:null,name:null,entries:[{headword:'手',reading:'て',en:['hand; arm'],ru:['рука'],level:'N5'}],parts:[],kanji:[],notice:null};
 function segments(targetLang) {
@@ -70,7 +75,8 @@ function makeResult(b, reason=null) {
  if(screenshots) fs.mkdirSync(screenshots,{recursive:true});
  const page=await browser.newPage({viewport:{width:1280,height:850}});
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
- const calls={context:[],translate:[],lookup:[],vocab:[],meanings:[]};
+ const calls={context:[],translate:[],lookup:[],vocab:[],meanings:[],expressions:[]};
+ let waitExpression=false,releaseExpression=null;
  let failMeanings=false, waitMeanings=false, releaseMeanings=null;
  let nextReason=null, delayResolve=null, waitNext=false;
  let waitTranslation=false, releaseTranslation=null, badTarget=false;
@@ -91,6 +97,8 @@ function makeResult(b, reason=null) {
   if(path==='/api/books/5/paragraphs')return send([koName]);
   if(path==='/api/books/6')return send({...book,id:6,lang:'en',title:'Артикли',paragraphs_count:1});
   if(path==='/api/books/6/paragraphs')return send([articlePara]);
+  if(path==='/api/books/7')return send({...book,id:7,lang:'en',title:'Устойчивые выражения: тест',paragraphs_count:1});
+  if(path==='/api/books/7/paragraphs')return send([idiom]);
   if(path==='/api/vocab/lemmas')return send([]);
   if(path==='/api/lookup') {
     const b=req.postDataJSON();calls.lookup.push(b);
@@ -101,6 +109,12 @@ function makeResult(b, reason=null) {
     return send(card)
   }
   if(path==='/api/vocab'&&req.method()==='POST'){calls.vocab.push(req.postDataJSON());return send({id:1,...req.postDataJSON()})}
+  if(path==='/api/lookup/expressions'){
+    const b=req.postDataJSON();calls.expressions.push(b);
+    if(b.text===idiom.text&&waitExpression){waitExpression=false;await new Promise(r=>releaseExpression=r)}
+    return send({source_lang:b.lang,target_lang:b.target_lang,source_start:b.source_start,source_end:b.source_end,
+      offset_encoding:'unicode_codepoint',expressions:b.text===idiom.text&&b.source_start===3?[expression(b.target_lang)]:[]});
+  }
   if(path==='/api/translate'){
     const b=req.postDataJSON();calls.translate.push(b);
     assert.ok((b.lang==='ru'?['en','ja','ko']:b.lang==='en'?['ru','ja']:['ru','en']).includes(b.target_lang));
@@ -108,6 +122,7 @@ function makeResult(b, reason=null) {
     const out={...baseOut,source_lang:b.lang,target_lang:badTarget?(en?'ru':'en'):b.target_lang};
     badTarget=false;
     if(waitTranslation){waitTranslation=false;await new Promise(r=>releaseTranslation=r)}
+    if(b.text===idiom.text)return send({...out,translation:b.target_lang==='ja'?'彼は諦めた。':'Он сдался.',words:idiomWordInfo,level:null,alignment:null});
     if(b.lang==='en')return send({...out,translation:b.target_lang==='ja'?'スミス博士が到着した。':'Доктор Смит прибыл.',level:null,alignment:null,
       grammar_patterns:[{id:'en_past_simple',pattern:'Past Simple',surface:'arrived',start:10,end:17,meaning:'Форма прошедшего времени. Простая форма.',status:'candidate'}]});
     if(b.lang==='ru')return send({...out,translation:{en:'The children were reading a book.',ja:'子供たちは本を読んでいた。',ko:'아이들은 책을 읽고 있었다.'}[b.target_lang],level:null,alignment:null,
@@ -126,6 +141,9 @@ function makeResult(b, reason=null) {
     const b=req.postDataJSON();calls.meanings.push(b);
     if(waitMeanings){waitMeanings=false;await new Promise(r=>releaseMeanings=r)}
     if(failMeanings&&b.target_lang==='en')return route.fulfill({status:503,body:'optional unavailable'})
+    if(b.text===idiom.text)return send({source_lang:b.lang,target_lang:b.target_lang,total:3,offset:0,next_offset:null,
+      words:idiomWordInfo.map((w,index)=>({surface:w.surface,lemma:w.lemma,index,text:null,lang:null,kind:'unavailable',source:null})),
+      expressions:[expression(b.target_lang)]});
     const word=b.lang==='ru'?{surface:'читали',lemma:'читать',text:{en:'were reading',ja:'読んでいた',ko:'읽고 있었다'}[b.target_lang]}:
       {surface:'降っていた',lemma:'降る',text:b.target_lang==='en'?'was raining':'шёл'};
     return send({source_lang:b.lang,target_lang:b.target_lang,total:1,offset:0,next_offset:null,words:[{...word,index:0,lang:b.target_lang,kind:'auto',source:'madlad'}]});
@@ -538,7 +556,27 @@ function makeResult(b, reason=null) {
   await translationCard.getByRole('button',{name:'Повторить загрузку значений'}).click();
   await translationCard.getByText('were reading',{exact:true}).waitFor();
   console.log('PASS independent gloss failure and retry without translation loss');
+  await page.goto(new URL('/books/7',url).href);
+  await page.getByRole('heading',{name:'Устойчивые выражения: тест'}).waitFor();
+  waitExpression=true;
+  await page.locator('[data-pi="0"][data-ti="2"]').click();
+  for(let i=0;i<100&&!releaseExpression;i++) await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseExpression);
+  await language.selectOption('ja');
+  await page.getByText('諦める・やめる',{exact:true}).waitFor();
+  releaseExpression();
+  await new Promise(r=>setTimeout(r,100));
+  assert.equal(await page.getByText('сдаться; отказаться',{exact:true}).count(),0);
+  assert.equal(calls.expressions.at(-1).source_start,3);
+  assert.equal(calls.expressions.at(-1).source_end,7);
+  await toggle.check();
+  await page.getByRole('button',{name:'Предложение',exact:true}).click();
+  await translationCard.getByText('彼は諦めた。',{exact:true}).waitFor();
+  await translationCard.getByText('諦める・やめる',{exact:true}).waitFor();
+  assert.equal(await translationCard.getByText('Фразовый глагол',{exact:true}).count(),1);
+  assert.equal(await translationCard.getByText('Разбор по словам',{exact:true}).count(),1);
+  console.log('PASS expression card and paragraph, delayed response ignored on target switch');
   assert.deepEqual(errors,[]);
-  console.log('ALL 25 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length}}));
+  console.log('ALL 26 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

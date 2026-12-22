@@ -1,15 +1,16 @@
 import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, Book, DictionarySource, errMsg, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
+import { api, Book, DictionarySource, errMsg, ExpressionLookupIn, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
 import "../kb.css";
 import {
-  ContextCache, cpLength, cpSlice, displayGloss, makeContextInput, phraseSelection, rangeRequest,
+  ContextCache, cpLength, cpSlice, displayGloss, expressionInput, makeContextInput, phraseSelection, rangeRequest,
   relativeSelection, responseMatchesInput, reuseTranslation, sentenceAt, sentenceRequest,
   suggestedMatch, tokenRanges, translationMatchesLanguage, wordSelection,
   type ParagraphRange, type SourceSelection, type TextRequest,
 } from "../readerContext";
 import { ContextMatch, Highlight, type ContextState } from "./ContextMatch";
 import WordBreakdown from "./WordBreakdown";
+import { ExpressionLookup } from "./ExpressionList";
 
 const PAGE = 30;
 type Sel = { pi: number; ti: number };
@@ -120,6 +121,7 @@ function WordCard(props: {
   onParagraph: () => void;
   onContext: (() => void) | null;
   contextBusy: boolean;
+  expression: ExpressionLookupIn | null;
 }) {
   const { tok, lang, card, lookupErr, saved, onSave, onSentence, onParagraph, onContext, contextBusy } = props;
   const reading = card?.reading ?? (lang === "ja" ? tok.r : tok.ro);
@@ -236,6 +238,7 @@ function WordCard(props: {
       )}
 
       {card?.notice && <p className="notice">{card.notice}</p>}
+      {props.expression && <ExpressionLookup key={JSON.stringify(props.expression)} input={props.expression} />}
 
       <div className="actions">
         {card?.kind !== "grammar" && (
@@ -748,6 +751,7 @@ function ReaderBook({ id }: { id: string }) {
             onParagraph={() => translateParagraph(sel.pi)}
             onContext={word && targetLang !== "ja" && targetLang !== "ko" ? () => void runContext(word) : null}
             contextBusy={contextBusy}
+            expression={word ? expressionInput(paras[sel.pi], word, book.lang, targetLang) : null}
           />
         )}
         {context && !contextForTranslation && (

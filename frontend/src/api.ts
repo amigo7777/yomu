@@ -89,7 +89,21 @@ export type WordMeaningsIn = {
 };
 export type WordMeaningsOut = {
   source_lang: Lang; target_lang: TargetLang; offset: number; total: number;
-  next_offset: number | null; words: WordMeaning[];
+  next_offset: number | null; words: WordMeaning[]; expressions?: ExpressionMatch[];
+};
+export type ExpressionMatch = CodepointRange & {
+  id: string; source_lang: Lang; canonical: string; surface: string;
+  kind: "idiom" | "collocation" | "phrasal_verb"; gloss_lang: TargetLang; gloss: string;
+  status: "candidate"; source: "yomu_expression_lexicon"; version: string;
+};
+export type ExpressionLookupIn = {
+  lang: Lang; target_lang: TargetLang; text: string;
+  source_start: number | null; source_end: number | null;
+  offset_encoding: "unicode_codepoint";
+};
+export type ExpressionLookupOut = {
+  source_lang: Lang; target_lang: TargetLang; source_start: number | null;
+  source_end: number | null; offset_encoding: "unicode_codepoint"; expressions: ExpressionMatch[];
 };
 export type ContextLookupIn = {
   lang: Lang;
@@ -114,6 +128,7 @@ export type ContextLookupOut = {
   mode: "lexical" | "semantic" | "alignment";
   status: string;
   reason: string;
+  expressions?: ExpressionMatch[];
   context: {
     source_lang: Lang;
     source_text: string;
@@ -274,6 +289,8 @@ export const api = {
     request<TranslateOut>("/translate", { method: "POST", ...json({ lang, text, explain, target_lang: targetLang }) }),
   wordMeanings: (body: WordMeaningsIn, signal?: AbortSignal) =>
     request<WordMeaningsOut>("/lookup/meanings", { method: "POST", ...json(body), signal }),
+  expressions: (body: ExpressionLookupIn, signal?: AbortSignal) =>
+    request<ExpressionLookupOut>("/lookup/expressions", { method: "POST", ...json(body), signal }),
   contextLookup: (body: ContextLookupIn) =>
     request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
 
