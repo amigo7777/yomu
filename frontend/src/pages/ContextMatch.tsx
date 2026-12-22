@@ -1,5 +1,6 @@
 import type { CodepointRange, ContextLookupIn, ContextLookupOut, TargetLang } from "../api";
-import { splitHighlight, suggestedMatch, type SourceSelection } from "../readerContext";
+import { splitHighlight, suggestedMatch, validatedExpressions, type SourceSelection } from "../readerContext";
+import { ExpressionList } from "./ExpressionList";
 
 export type ContextState = {
   selection: SourceSelection;
@@ -43,6 +44,9 @@ export function ContextMatch({ state, busy, onRetry, onClear }: {
   state: ContextState; busy: boolean; onRetry: () => void; onClear: () => void;
 }) {
   const match = state.input && state.result ? suggestedMatch(state.input, state.result) : null;
+  const expressions = state.input && state.result && state.selection.kind === "phrase"
+    ? validatedExpressions(state.input.text, state.input.lang, state.input.target_lang, state.result.expressions,
+      { start: state.input.source_start, end: state.input.source_end }) : [];
   const waiting = state.phase === "translation" || state.phase === "analysis";
   const reason = state.result?.reason ?? "";
   const message = state.phase === "translation" ? "Перевожу предложение для сопоставления…"
@@ -55,6 +59,7 @@ export function ContextMatch({ state, busy, onRetry, onClear }: {
         <b>Соответствие в контексте</b>
         <button className="linklike small" onClick={onClear}>Очистить</button>
       </div>
+      <ExpressionList values={expressions} />
       {match ? (
         <>
           <div className="context-match-value" lang={state.targetLang}>{match.span.text}</div>

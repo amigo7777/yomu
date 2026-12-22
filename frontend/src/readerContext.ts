@@ -1,6 +1,7 @@
 // Reader offsets are Unicode code points, never DOM/JS UTF-16 indices.
 import type {
-  CodepointRange, ContextCandidate, ContextLookupIn, ContextLookupOut, Lang, Para, TargetLang, Token, TranslateOut,
+  CodepointRange, ContextCandidate, ContextLookupIn, ContextLookupOut, ExpressionLookupIn, ExpressionLookupOut,
+  ExpressionMatch, Lang, Para, TargetLang, Token, TranslateOut,
 } from "./api";
 
 export type ParagraphRange = CodepointRange & { pi: number };
@@ -133,6 +134,47 @@ export function relativeSelection(req: TextRequest, p: Para, sel: SourceSelectio
   if (!r || r.pi !== sel.pi || !validRange(p.text, r) || !validRange(p.text, sel) ||
       !contains(r, sel) || cpSlice(p.text, r.start, r.end) !== req.text) return null;
   return { start: sel.start - r.start, end: sel.end - r.start };
+}
+
+export function expressionInput(p: Para, selection: SourceSelection, lang: Lang,
+                                targetLang: TargetLang): ExpressionLookupIn | null {
+  // Prefer one server-bounded sentence. A legacy paragraph without sentence
+  // metadata can still be checked in full if bounded and the token stream exact.
+  const req = sentenceRequest(p, selection, lang, targetLang) ??
+    (hasExactTokens(p) ? rangeRequest(p, { pi: selection.pi, start: 0, end: cpLength(p.text) },
+                                     "Абзац", targetLang) : null);
+  const range = req && relativeSelection(req, p, selection);
+  if (!req || !range || cpLength(req.text) > 3000) return null;
+  return { lang, target_lang: targetLang, text: req.text, source_start: range.start,
+    source_end: range.end, offset_encoding: "unicode_codepoint" };
+}
+
+// Expression candidates must never attach to a stale range, a different
+// target language, or an arbitrary occurrence of the same words.
+export function validatedExpressions(text: string, lang: Lang, target: TargetLang,
+                                     values: unknown, selection?: CodepointRange): ExpressionMatch[] {
+  if (!Array.isArray(values)) return [];
+  let previous = 0;
+  for (const value of values) {
+    if (!value || !validRange(text, value) || value.start < previous ||
+        value.surface !== cpSlice(text, value.start, value.end) ||
+        value.source_lang !== lang || value.gloss_lang !== target ||
+        value.status !== "candidate" || value.source !== "yomu_expression_lexicon" ||
+        !["idiom", "collocation", "phrasal_verb"].includes(value.kind) ||
+        [value.id, value.canonical, value.gloss, value.version].some(v => typeof v !== "string" || !v.trim()) ||
+        (selection && !contains(selection, value) && !contains(value, selection))) return [];
+    previous = value.end;
+  }
+  return values as ExpressionMatch[];
+}
+
+export function expressionsForResponse(input: ExpressionLookupIn, output: ExpressionLookupOut): ExpressionMatch[] {
+  if (!output || output.offset_encoding !== input.offset_encoding ||
+      output.source_lang !== input.lang || output.target_lang !== input.target_lang ||
+      output.source_start !== input.source_start || output.source_end !== input.source_end) return [];
+  const selected = input.source_start !== null && input.source_end !== null
+    ? { start: input.source_start, end: input.source_end } : undefined;
+  return validatedExpressions(input.text, input.lang, input.target_lang, output.expressions, selected);
 }
 
 // The server echoes the language pair even for cached translations. Never

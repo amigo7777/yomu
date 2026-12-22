@@ -3,6 +3,7 @@ import hashlib
 import logging
 import threading
 from collections import defaultdict
+from dataclasses import asdict
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from .. import nlp
 from ..config import settings
 from ..models import TranslationCache
 from ..nlp.dictionary_candidates import DictionaryCandidate, source_sense_order
+from ..nlp.expressions import recognize as recognize_expressions
 from ..nlp.wsd.context import build_context, word_occurrences
 from ..nlp.wsd.resolver import WordSenseDisambiguator
 from ..nlp.wsd.senses import evidence_gloss, excluded_alternatives
@@ -142,6 +144,8 @@ def meanings(db: Session, lang: str, text: str, target: str, translation: str,
              alignment: dict | None, offset: int) -> dict:
     tokens = nlp.analyze(lang, text)
     occurrences = word_occurrences(text, tokens)
+    # Full-text expressions only on the first page, independent of word MT.
+    expressions = [asdict(m) for m in recognize_expressions(lang, text, tokens, target)] if offset == 0 else []
     page = occurrences[offset:offset+PAGE_SIZE]
     candidates = DictionaryCandidateGenerator(db).generate_many(lang, [o.token for o in page])
     words = []
@@ -181,4 +185,5 @@ def meanings(db: Session, lang: str, text: str, target: str, translation: str,
     _fill_missing(db, missing, lang, target)
     end = offset + len(page)
     return {"source_lang": lang, "target_lang": target, "offset": offset,
-            "total": len(occurrences), "next_offset": end if end < len(occurrences) else None, "words": words}
+            "total": len(occurrences), "next_offset": end if end < len(occurrences) else None,
+            "words": words, "expressions": expressions}

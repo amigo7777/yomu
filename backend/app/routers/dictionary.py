@@ -15,6 +15,7 @@ from ..config import settings
 from .translate import cached
 from ..providers.cache_key import translation_cache_key
 from ..context_lookup_schemas import SentenceAlignmentIn
+from ..nlp.expressions import ExpressionMatch
 from ..kb.word_meanings import meanings
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,7 @@ class WordMeaningsOut(BaseModel):
     total: int
     next_offset: int | None
     words: list[WordMeaningOut]
+    expressions: list[ExpressionMatch] = Field(default_factory=list)
 
 
 @router.post("/lookup/meanings", response_model=WordMeaningsOut)

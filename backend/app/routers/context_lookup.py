@@ -14,6 +14,7 @@ from ..kb.candidates import DictionaryCandidateGenerator
 from ..models import User
 from ..nlp.wsd import build_context, phrase_occurrences, word_occurrences
 from ..nlp.wsd.service import analyze_context
+from ..nlp.expressions import recognize as recognize_expressions
 
 router = APIRouter(tags=["dictionary"])
 _RETURNED_SPANS = 5
@@ -38,6 +39,8 @@ def context_lookup(body: ContextLookupIn, db: Session = Depends(get_db),
         context = build_context(
             body.text, body.lang, occurrences, index, translation=body.translation,
             target_lang=body.target_lang, alignment=body.alignment.model_dump() if body.alignment else None)
+        expressions = recognize_expressions(body.lang, body.text, tokens, body.target_lang,
+                                            (body.source_start, body.source_end))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -63,4 +66,5 @@ def context_lookup(body: ContextLookupIn, db: Session = Depends(get_db),
         source_kind=body.source_kind, mode=body.mode, status=stage.status,
         reason=stage.reason, context=context, lexical=lexical, semantic=semantic,
         word_alignment=word_alignment,
-        embedding_model=settings.translation_alignment_model if body.mode != "lexical" else None)
+        embedding_model=settings.translation_alignment_model if body.mode != "lexical" else None,
+        expressions=expressions)

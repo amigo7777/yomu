@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .providers.languages import SourceLanguage as SourceLang, default_target, validate_pair
 from .nlp.wsd.context import WordContext
+from .nlp.expressions import ExpressionMatch
 from .nlp.wsd.resolver import CandidateAssessment
 from .nlp.wsd.semantic import RankedCandidate, SemanticRankingProfile
 from .nlp.wsd.word_alignment import RankedSpan, TargetSpan, WordAlignmentProfile
@@ -122,3 +123,4 @@ class ContextLookupOut(BaseModel):
     semantic: SemanticEvidenceOut | None = None
     word_alignment: WordAlignmentOut | None = None
     embedding_model: str | None = None
+    expressions: list[ExpressionMatch] = Field(default_factory=list)
