@@ -10,7 +10,7 @@ from app.nlp import analyze
 from app.nlp.dictionary_candidates import LexicalRecord, build_candidates
 from app.nlp.grammar import correct_ko_token, correct_cached_ko_words, describe
 from app.nlp.wsd import build_context, word_occurrences, WordSenseDisambiguator
-from app.nlp.wsd.lexical import LexicalMatcher
+from app.nlp.wsd.lexical import LexicalMatcher, russian_lemma
 from app.nlp.wsd.semantic import SemanticRanker
 from app.nlp.wsd.word_alignment import WordPhraseAligner
 from app.nlp.wsd.senses import sense_key, same_sense, excluded_alternatives
@@ -23,11 +23,11 @@ def context(lang, text, lemma, translation, target):
     return build_context(text, lang, occurrences, index, translation=translation, target_lang=target)
 
 
-def krdict(sense, ru, en, entry=1, **overrides):
+def krdict(sense, ru, en, entry=1, headword="손", **overrides):
     fields = dict(dataset_key="krdict-ko", dataset_version="fixture",
                   sense_id=sense, sense_pos="명사", sense_position=sense)
     fields.update(overrides)
-    return LexicalRecord("lexicon", entry, "손", None, {"ru": [ru], "en": [en]}, **fields)
+    return LexicalRecord("lexicon", entry, headword, None, {"ru": [ru], "en": [en]}, **fields)
 
 
 def wikdict(sense, gloss, pos="n"):
@@ -113,6 +113,34 @@ class NativeSenseTests(unittest.TestCase):
 
 
 class MorphologyTests(unittest.TestCase):
+    def test_target_russian_infinitive_with_ambiguous_standalone_parse(self):
+        self.assertIsNone(russian_lemma("есть"))
+        self.assertEqual(russian_lemma("ел"), "есть")
+        for surface in ("ел", "ела"):
+            text = f"🐈 {surface} рис."
+            with self.subTest(surface=surface):
+                match, = LexicalMatcher("ru", text, 20).match("есть; кушать")
+                self.assertEqual((match.match_type, match.target_text), ("lemma", surface))
+                self.assertEqual(text[match.target_start-20:match.target_end-20], surface)
+        self.assertEqual(LexicalMatcher("ru", "Он был дома.").match("есть"), ())
+        # "ели" can also be the plural of "ель".
+        self.assertIsNone(russian_lemma("ели"))
+        self.assertEqual(LexicalMatcher("ru", "В лесу росли ели.").match("есть"), ())
+        self.assertEqual(LexicalMatcher("ru", "Они стали работать.").match("сталь"), ())
+
+    def test_korean_food_sense_matches_russian_past_form(self):
+        ctx = context("ko", "밥을 먹었다.", "먹다", "Он ел рис.", "ru")
+        cs = build_candidates("ko", ctx.occurrence.token, [
+            krdict(1, "есть; кушать", "eat", headword="먹다", sense_pos="동사"),
+            krdict(2, "принимать (лекарство)", "take medicine", headword="먹다", sense_pos="동사"),
+            krdict(3, "стареть", "age", headword="먹다", sense_pos="동사"),
+        ])
+        result = WordSenseDisambiguator().resolve(ctx, cs)
+        self.assertEqual(result.status, "suggested")
+        row = result.assessments[result.suggested_index]
+        self.assertEqual(row.candidate.gloss, "есть; кушать")
+        self.assertEqual(row.matches[0].target_text, "ел")
+
     def test_target_english_inflections_and_original_offsets(self):
         text = "🐈 The children booked rooms and went home."
         matcher = LexicalMatcher("en", text, 30)

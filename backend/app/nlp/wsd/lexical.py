@@ -110,7 +110,10 @@ class LexicalMatcher:
                 window = self.tokens[i:i+len(phrase)]
                 exact = all(a.text == b.text for a, b in zip(phrase, window))
                 same = exact or all(a.text == b.text or (a.lemma is not None and a.lemma == b.lemma)
-                                    or (self.lang == "en" and a.text == b.lemma)
+                                    # A dictionary infinitive may itself have
+                                    # multiple parses (есть), while the target
+                                    # inflected form has a unique lemma (ел).
+                                    or (self.lang in ("en", "ru") and a.text == b.lemma)
                                     for a, b in zip(phrase, window))
                 if not same:
                     continue

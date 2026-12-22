@@ -47,5 +47,7 @@ class DictionaryCandidateGenerator:
                           {"ru": row.ru or []}, status=row.status, confidence=row.confidence)
             for row in enrichments
         )
-        records.extend(native_records(self.db, lang, heads))
+        native_heads = list(dict.fromkeys(head for token, ok in zip(tokens, eligible)
+                                         if ok for head in lookup_forms(token, lang)))
+        records.extend(native_records(self.db, lang, native_heads))
         return [build_candidates(lang, token, records) if ok else [] for token, ok in zip(tokens, eligible)]

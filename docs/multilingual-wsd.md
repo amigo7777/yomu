@@ -36,6 +36,26 @@ An opposite noun/verb POS does not create new single-word inflection evidence.
 No isolated gloss lemmatization, stem guessing or MT call. On English analyzer
 failure exact lexical matching remains.
 
+Russian target matching also compares a dictionary form directly with a unique
+known target lemma. For example, "есть" has ambiguous standalone analyses, but
+"ел" has the unique lemma "есть". This yields inflection evidence for the
+food sense of Korean 먹다 without accepting a guessed lemma for an ambiguous
+target form (e.g. "стали"). Original target offsets are retained.
+
+## Russian source spelling fallback
+
+The native lexicon may store headwords with stress marks or without ё. For a
+Russian lemma, try exact lemma/surface, then stress variants preserving ё, then
+stress variants with ё replaced by е. Only the strongest tier with usable
+POS-compatible glosses is returned; alternatives within that tier remain
+separate. Never generate ё from е or shift an explicitly supplied stress.
+The bounded expansion uses the existing (language, headword) index; no table
+scan, extra query, reverse dictionary or synthetic gloss is needed. It applies
+to native lexicons only, for Cyrillic words up to 32 characters and 10 vowels.
+Candidate form_match identifies fallback, and entries retain the stored
+headword and source sense IDs. Spelling fallback is not proof of sense identity.
+If none of the keys exist, the system still returns no_candidates.
+
 A narrow WikDict EN→RU quality guard handles mixed noun/verb alternatives inside
 one source-declared sense, e.g. noun book with "кни́га; заброни́ровать".
 Only a known single-word opposite POS can be excluded, and only if a compatible
@@ -66,10 +86,14 @@ docker compose exec api python -m scripts.evaluate_multilingual_wsd
 docker compose exec api python -m scripts.evaluate_multilingual_wsd --semantic
 ```
 
-The smoke script queries installed dictionaries using nine hand-selected
+The smoke script queries installed dictionaries using ten hand-selected
 sentences and supplied reference translations. It reports candidate counts,
 linked representations, excluded alternatives, exact target matches,
-suggestions, margins and expected meaning for manual review.
+suggestions, margins and expected meaning for manual review. Candidate evidence
+also includes the stored headword and form_match; missing cases list searched
+keys. The "ru-child-en" case is retained even if the installed dictionary lacks
+the entry, and "ru-book-en" checks plural English inflection with a known
+Russian dictionary headword.
 The semantic run uses only local LaBSE files; no model is downloaded.
 A real ambiguous case is not an execution failure; missing model files are.
 Synthetic vector tests verify logic and arithmetic, not measured LaBSE quality.

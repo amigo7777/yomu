@@ -48,7 +48,7 @@ class WordSenseDisambiguator:
         self._last_matcher: LexicalMatcher | None = None
 
     def resolve(self, context: WordContext, candidates: Sequence[DictionaryCandidate]) -> WSDResult:
-        forms = lookup_forms(context.occurrence.token)
+        forms = lookup_forms(context.occurrence.token, context.source_lang)
         if any(c.source_lang != context.source_lang or c.headword not in forms for c in candidates):
             raise ValueError("Candidate belongs to a different source word or language")
         assessments = tuple(CandidateAssessment(c, "not_evaluated", excluded_alternatives=excluded_alternatives(c)) for c in candidates)

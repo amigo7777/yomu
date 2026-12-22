@@ -35,7 +35,7 @@ flowchart TD
 | source_lang | Язык исходного токена |
 | headword, reading | Словарное написание и нормализованное чтение (может отсутствовать) |
 | gloss_lang, gloss | Язык и исходная группа значений (русская, английская и т. п.) |
-| form_match | lemma, surface или lemma_and_surface |
+| form_match | lemma, surface, lemma_and_surface; для русского нативного словаря также lemma_stress_variant и lemma_yo_variant (этап 7.4) |
 | reading_match | match, unknown или mismatch; лексический признак, **не** оценка смысла |
 | origins | Список источников: dictionary / enrichment, ID строки, индекс глоссы, исходное чтение, уровень, статус проверки и confidence |
 

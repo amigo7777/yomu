@@ -12,6 +12,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.kb.candidates import DictionaryCandidateGenerator
 from app.nlp import analyze
+from app.nlp.dictionary_candidates import lookup_forms
 from app.nlp.alignment.labse import LabseEmbeddingProvider
 from app.nlp.wsd import build_context, word_occurrences, WordSenseDisambiguator, SemanticRanker
 from app.nlp.wsd.senses import sense_key, evidence_gloss
@@ -38,6 +39,7 @@ CASES = (
     Case("en-book-noun", "en", "I read a book.", "book", "ru", "Я читаю книгу.", "книга"),
     Case("en-book-verb", "en", "They book a room.", "book", "ru", "Они бронируют номер.", "бронировать; резервировать"),
     Case("ru-child-en", "ru", "Дети читают.", "ребёнок", "en", "The children read.", "child"),
+    Case("ru-book-en", "ru", "Я читаю книги.", "книга", "en", "I read books.", "book; volume"),
 )
 
 
@@ -61,7 +63,7 @@ def evaluate_case(case, generator, ranker=None):
         row = lexical.assessments[index]
         c = row.candidate
         return {"index": index, "gloss": evidence_gloss(c, row.excluded_alternatives),
-                "gloss_lang": c.gloss_lang,
+                "gloss_lang": c.gloss_lang, "headword": c.headword, "form_match": c.form_match,
                 "sense_ids": sorted({o.sense_id for o in c.origins if o.sense_id is not None}),
                 "datasets": sorted({o.dataset_key for o in c.origins if o.dataset_key}),
                 "matches": [m.target_text for m in row.matches]}
@@ -77,6 +79,8 @@ def evaluate_case(case, generator, ranker=None):
                     "suggestion": candidate(lexical.suggested_index),
                     "supported": [candidate(i) for i, a in enumerate(lexical.assessments) if a.status == "supported"]},
     }
+    if not candidates:
+        row["searched_headwords"] = list(lookup_forms(ctx.occurrence.token, case.lang))
     if semantic is not None:
         row["semantic"] = {"status": semantic.status, "reason": semantic.reason,
                            "margin": semantic.margin, "top_evidence": candidate(semantic.top_index),

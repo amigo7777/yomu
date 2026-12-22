@@ -54,7 +54,7 @@ def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None
     Never reinterpret a gloss in another language as a translation. Keep the
     existing word-card shape; automatic language switching belongs to stage 7.6.
     """
-    records = native_records(db, lang, list(lookup_forms(token)))
+    records = native_records(db, lang, list(lookup_forms(token, lang)))
     candidates = build_candidates(lang, token, records)
     valid = [c for c in candidates if c.gloss_lang == target and c.reading_match != "mismatch"]
     if not valid:
@@ -87,4 +87,7 @@ def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None
             "notice": ("Словарные значения; точное значение зависит от контекста."
                        + (" Источник не содержит чтений: возможна неоднозначность омонимов."
                           if lang == "ja" and entries and entries[0]["dataset_key"] == "wikdict-ja-ru"
+                          else "")
+                       + (" Найдено по варианту написания словарной формы."
+                          if valid[0].form_match in ("lemma_stress_variant", "lemma_yo_variant")
                           else ""))}
