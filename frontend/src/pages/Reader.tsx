@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, Book, DictionarySource, errMsg, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
 import "../kb.css";
 import {
-  ContextCache, cpLength, cpSlice, makeContextInput, phraseSelection, rangeRequest,
+  ContextCache, cpLength, cpSlice, displayGloss, makeContextInput, phraseSelection, rangeRequest,
   relativeSelection, responseMatchesInput, reuseTranslation, sentenceAt, sentenceRequest,
   suggestedMatch, tokenRanges, translationMatchesLanguage, wordSelection,
   type ParagraphRange, type SourceSelection, type TextRequest,
@@ -189,7 +189,7 @@ function WordCard(props: {
               {card.entries.some(e => e.dataset_key === "krdict-ko") && <div className="muted small"><a href="https://krdict.korean.go.kr/rus" target="_blank" rel="noreferrer">KRDict · Национальный институт корейского языка</a></div>}
               {card.entries.length > 1 && <details className="small">
                 <summary>Другие словарные значения</summary>
-                <ul>{card.entries.slice(1).map((e, i) => <li key={i}>{(lang === "ru" ? e.en : e.ru).join("; ")}</li>)}</ul>
+                <ul>{card.entries.slice(1).map((e, i) => <li key={i}>{displayGloss((lang === "ru" ? e.en : e.ru).join("; "), e.excluded_alternatives)}</li>)}</ul>
               </details>}
             </>
           )}

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 import re
+import logging
 import unicodedata
 
 
@@ -54,6 +55,28 @@ def russian_lemma(word: str) -> str | None:
     return next(iter(forms)) if len(forms) == 1 else None
 
 
+def _english_target_lemmas(text: str) -> dict[tuple[int, int], tuple[str, str]]:
+    # Reuse the installed source analyzer in sentence context. Restrict
+    # inflection evidence to lexical words; never infer a gloss lemma from a
+    # context-free, possibly homonymous dictionary word.
+    try:
+        from ..en import analyze
+        tokens = analyze(text)
+    except Exception:
+        logging.getLogger(__name__).warning("English target morphology unavailable", exc_info=True)
+        return {}
+    result = {}
+    start = 0
+    for token in tokens:
+        end = start + len(token["s"])
+        if (token.get("t") == "w" and token.get("p") in ("NOUN", "VERB", "ADJ", "ADV")
+                and len(token.get("m", ())) == 1 and token["s"].isalpha()
+                and token.get("l", "").isalpha()):
+            result[start, end] = (_normalize(token["l"], "en"), token["p"])
+        start = end
+    return result
+
+
 class LexicalMatcher:
     """Whole gloss-alternative matches; punctuation cannot be crossed implicitly."""
 
@@ -63,17 +86,19 @@ class LexicalMatcher:
         self.text = text
         self.start = start
         self.lemmatizer = lemmatizer if lemmatizer is not None else (russian_lemma if lang == "ru" else None)
-        self.tokens = self._tokens(text)
+        self.target_lemmas = _english_target_lemmas(text) if lang == "en" and lemmatizer is None else {}
+        self.tokens = self._tokens(text, target=True)
 
-    def _tokens(self, text: str) -> list[_Token]:
+    def _tokens(self, text: str, *, target: bool = False) -> list[_Token]:
         result = []
         for match in (_RUSSIAN_WORD if self.lang == "ru" else _WORD).finditer(text):
             word = _normalize(match.group(), self.lang)
-            lemma = self.lemmatizer(word) if self.lemmatizer else None
+            lemma = self.lemmatizer(word) if self.lemmatizer else (
+                self.target_lemmas.get((match.start(), match.end()), (None, None))[0] if target else None)
             result.append(_Token(word, lemma, match.start(), match.end()))
         return result
 
-    def match(self, gloss: str) -> tuple[LexicalMatch, ...]:
+    def match(self, gloss: str, *, source_pos: str | None = None) -> tuple[LexicalMatch, ...]:
         result = {}
         # The importer stores groups joined by semicolon. Alternatives are only
         # lexical probes, not claimed JMdict sense IDs or cross-language pairs.
@@ -85,9 +110,18 @@ class LexicalMatcher:
                 window = self.tokens[i:i+len(phrase)]
                 exact = all(a.text == b.text for a, b in zip(phrase, window))
                 same = exact or all(a.text == b.text or (a.lemma is not None and a.lemma == b.lemma)
+                                    or (self.lang == "en" and a.text == b.lemma)
                                     for a, b in zip(phrase, window))
                 if not same:
                     continue
+                # A noun gloss should not gain new inflection evidence from
+                # a homonymous English verb (e.g. hand -> handed), or vice
+                # versa. Exact matches and multiword shifts remain tentative
+                # as before.
+                if self.lang == "en" and not exact and len(phrase) == 1 and source_pos:
+                    target_pos = self.target_lemmas.get((window[0].start, window[0].end), (None, None))[1]
+                    if (source_pos, target_pos) in {("NOUN", "VERB"), ("VERB", "NOUN")}:
+                        continue
                 a, b = window[0].start, window[-1].end
                 match = LexicalMatch(alternative, "exact" if exact else "lemma",
                                      self.start+a, self.start+b, self.text[a:b])

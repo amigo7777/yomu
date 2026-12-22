@@ -158,6 +158,31 @@ class LexiconTests(unittest.TestCase):
         self.assertEqual({o["external_id"] for o in origins}, {"ja-hand"})
         self.assertTrue(all(o["dataset_key"] == "test-lexicon" and o["gloss_ids"] for o in origins))
 
+    def test_wikdict_mixed_gloss_guard_in_card_paragraph_and_context_api(self):
+        raw = payload()
+        raw["dataset"]["key"] = "wikdict-en-ru"
+        raw["entries"] = [{"external_id": "book-n", "lang": "en", "headword": "book",
+                           "senses": [{"pos": "n", "glosses": [
+                               {"lang": "ru", "text": "кни́га"}, {"lang": "ru", "text": "заброни́ровать"}]}]}]
+        self.load(raw)
+        token = {"s": "book", "l": "book", "p": "NOUN"}
+        card = kb.resolve(self.db, "en", token, None, Mock(side_effect=AssertionError("no MT")))
+        self.assertEqual(card["translation"], "кни́га")
+        self.assertEqual(card["entries"][0]["ru"], ["кни́га; заброни́ровать"])
+        self.assertEqual(card["entries"][0]["excluded_alternatives"], ["заброни́ровать"])
+        body = ContextLookupIn(lang="en", text="I read a book.", source_start=9, source_end=13,
+                               target_lang="ru", translation="Я забронировал комнату.")
+        output = context_lookup(body, db=self.db, user=Mock()).model_dump(mode="json")
+        self.assertEqual(output["status"], "unresolved")
+        row, = output["lexical"]["assessments"]
+        self.assertEqual(row["excluded_alternatives"], ["заброни́ровать"])
+        self.assertEqual(row["candidate"]["gloss"], "кни́га; заброни́ровать")
+        with patch("app.kb.word_meanings._fill_missing"):
+            paragraph = meanings(self.db, "en", "I read a book.", "ru", "Я забронировал комнату.", None, 0)
+        word = next(w for w in paragraph["words"] if w["lemma"] == "book")
+        self.assertEqual((word["kind"], word["text"]), ("dictionary", "кни́га"))
+        self.assertEqual(self.count(DictionaryGloss), 2)
+
     def test_native_other_language_does_not_hide_legacy_gloss(self):
         raw = payload()
         raw["entries"] = [{"external_id": "ru-book", "lang": "ru", "headword": "книга", "senses": [

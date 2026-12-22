@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..nlp.dictionary_candidates import LexicalRecord, build_candidates, lookup_forms, source_sense_order, ORDERED_DATASETS
+from ..nlp.wsd.senses import evidence_gloss, excluded_alternatives
 from .lexicon_models import DictionaryDataset, DictionaryGloss, DictionaryLexeme, DictionarySense
 
 
@@ -72,13 +73,15 @@ def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None
                 continue
             seen.add(origin.sense_id)
             r = by_sense[origin.sense_id]
+            excluded = excluded_alternatives(c)
             entries.append({"headword": r.headword, "reading": r.reading, "level": r.level,
                             "en": r.glosses.get("en", []), "ru": r.glosses.get("ru", []),
                             "glosses": dict(r.glosses), "sense_id": r.sense_id,
                             "sense_position": r.sense_position, "sense_pos": r.sense_pos,
                             "dataset_key": r.dataset_key, "dataset_version": r.dataset_version,
-                            "external_id": r.external_id, "source_vocabulary_level": r.source_vocabulary_level})
-    return {"translation": "; ".join(dict.fromkeys(c.gloss for c in valid[:1 if ordered else 3])),
+                            "external_id": r.external_id, "source_vocabulary_level": r.source_vocabulary_level,
+                            **({"excluded_alternatives": list(excluded)} if excluded else {})})
+    return {"translation": "; ".join(dict.fromkeys(evidence_gloss(c, excluded_alternatives(c)) for c in valid[:1 if ordered else 3])),
             "translation_lang": target, "source": "dictionary", "trust": "dictionary",
             "entries": entries[:6], "level": next((r["level"] for r in entries if r["level"]), None),
             "notice": ("Словарные значения; точное значение зависит от контекста."

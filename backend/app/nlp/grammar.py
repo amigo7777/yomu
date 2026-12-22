@@ -110,3 +110,33 @@ def describe(tokens: list[dict]) -> list[dict]:
             "parts": [{"form": m["f"], "label": m["d"]} for m in t["m"]],
         })
     return out
+
+
+def correct_ko_token(token: dict) -> dict:
+    """Correct aggregate POS from explicit derivational morphology, including stored books."""
+    parts = token.get("m") or ()
+    if (token.get("t") != "w" or len(parts) < 2
+            or not all(isinstance(part, dict) for part in parts[:2])):
+        return token
+    base = parts[0].get("p")
+    suffix = parts[1].get("p")
+    head = {"XSV": "VV", "XSA": "VA"}.get(suffix)
+    if base not in ("NNG", "NNP", "XR") or head is None or token.get("p") != base:
+        return token
+    corrected = {**token, "p": head, "pl": KO_TAG[head]}
+    corrected.pop("n", None)
+    return corrected
+
+
+def correct_cached_ko_words(words: list[dict]) -> list[dict]:
+    """Repair only exact labels from old compact grammar.describe output."""
+    result = []
+    for word in words:
+        parts = word.get("parts") or ()
+        base_labels = {KO_TAG[k] for k in ("NNG", "NNP", "XR")}
+        suffix_labels = {KO_TAG["XSV"]: KO_TAG["VV"], KO_TAG["XSA"]: KO_TAG["VA"]}
+        pos = suffix_labels.get(parts[1].get("label")) if len(parts) > 1 else None
+        if pos and word.get("pos") in base_labels and parts[0].get("label") == word["pos"]:
+            word = {**word, "pos": pos}
+        result.append(word)
+    return result

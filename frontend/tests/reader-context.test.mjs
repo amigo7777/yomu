@@ -12,7 +12,7 @@ const { outputText } = ts.transpileModule(source, {
 const {
   cpLength, cpSlice, validRange, tokenRanges, wordSelection, phraseSelection, rangeRequest,
   sentenceRequest, relativeSelection, makeContextInput, reuseTranslation,
-  responseMatchesInput, suggestedMatch, splitHighlight, translationMatchesLanguage, ContextCache,
+  responseMatchesInput, suggestedMatch, splitHighlight, translationMatchesLanguage, ContextCache, displayGloss,
 } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 const w = (s, m) => ({ s, t: "w", l: s, ...(m ? { m: m.map(f => ({ f })) } : {}) });
@@ -289,4 +289,18 @@ test("word meanings page validates pair, index, complete count and exact word id
   assert.equal(validMeaningsPage({...result,words:[{...result.words[0],lang:"ru"},...result.words.slice(1)]},words,"ja","en",0),false);
   const tail={...result,offset:32,next_offset:null,words:words.slice(32).map((w,i)=>({...w,index:32+i,text:null,lang:null,kind:"unavailable",source:null}))};
   assert.equal(validMeaningsPage(tail,words,"ja","en",32),true);
+});
+
+test("context gloss hides excluded import alternatives without mutating raw evidence", () => {
+  const result = resultFor();
+  const assessment = result.lexical.assessments[0];
+  assessment.candidate = { gloss: "кни́га; заброни́ровать", gloss_lang: "ru", reading_match: "unknown" };
+  assessment.excluded_alternatives = ["заброни́ровать"];
+  assert.equal(suggestedMatch(direct, result).candidate.gloss, "кни́га");
+  assert.equal(assessment.candidate.gloss, "кни́га; заброни́ровать");
+});
+
+test("dictionary display respects explicit exclusions only", () => {
+  assert.equal(displayGloss("кни́га; заброни́ровать", ["заброни́ровать"]), "кни́га");
+  assert.equal(displayGloss("книга; забронировать"), "книга; забронировать");
 });
