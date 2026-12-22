@@ -183,15 +183,19 @@ function WordCard(props: {
             {lang === "ru" && <div className="muted small">Английское значение слова</div>}
             <div className="ru" lang={lang === "ru" ? "en" : "ru"}>{card.translation}</div>
           </>}
-          {card.entries.some(e => e.dataset_key?.startsWith("wikdict-")) && (
+          {card.entries.some(e => e.dataset_key?.startsWith("wikdict-") || e.dataset_key === "krdict-ko") && (
             <>
-              <div className="muted small">WikDict · <a href={"https://" + lang + ".wiktionary.org/wiki/" + encodeURIComponent(card.lemma)} target="_blank" rel="noreferrer">Wiktionary</a></div>
+              {card.entries.some(e => e.dataset_key?.startsWith("wikdict-")) && <div className="muted small">WikDict · <a href={"https://" + lang + ".wiktionary.org/wiki/" + encodeURIComponent(card.lemma)} target="_blank" rel="noreferrer">Wiktionary</a></div>}
+              {card.entries.some(e => e.dataset_key === "krdict-ko") && <div className="muted small"><a href="https://krdict.korean.go.kr/rus" target="_blank" rel="noreferrer">KRDict · Национальный институт корейского языка</a></div>}
               {card.entries.length > 1 && <details className="small">
                 <summary>Другие словарные значения</summary>
                 <ul>{card.entries.slice(1).map((e, i) => <li key={i}>{(lang === "ru" ? e.en : e.ru).join("; ")}</li>)}</ul>
               </details>}
             </>
           )}
+          {!!card.supplemental_en?.length && <div className="muted small">
+            Английские значения (отдельный словарь): {card.supplemental_en.join("; ")}
+          </div>}
           {lang !== "ru" && card.entries.some((e) => e.en.length > 0) && (
             <div className="muted small">
               {card.entries.flatMap((e) => e.en).slice(0, 4).join("; ")}

@@ -4,8 +4,16 @@ from collections import defaultdict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..nlp.dictionary_candidates import LexicalRecord, build_candidates, lookup_forms, wikdict_sense_order
+from ..nlp.dictionary_candidates import LexicalRecord, build_candidates, lookup_forms, source_sense_order, ORDERED_DATASETS
 from .lexicon_models import DictionaryDataset, DictionaryGloss, DictionaryLexeme, DictionarySense
+
+
+def _krdict_band(dataset_key: str, note: str | None) -> str | None:
+    if dataset_key != "krdict-ko" or not note:
+        return None
+    prefix = "KRDict vocabulary level: "
+    return next((part[len(prefix):] for part in note.split(" | ")[:2]
+                 if part.startswith(prefix)), None)
 
 
 def native_records(db: Session, lang: str, heads: list[str]) -> list[LexicalRecord]:
@@ -35,6 +43,7 @@ def native_records(db: Session, lang: str, heads: list[str]) -> list[LexicalReco
         {code: ["; ".join(texts)] for code, texts in meanings.items()}, level=entry.level,
         dataset_key=dataset.key, dataset_version=dataset.version, external_id=entry.external_id,
         sense_id=sense.id, sense_position=sense.position, sense_pos=sense.pos, gloss_ids={code: tuple(values) for code, values in ids.items()},
+        source_vocabulary_level=_krdict_band(dataset.key, sense.note),
     ) for entry, sense, dataset, meanings, ids in groups.values()]
 
 
@@ -51,9 +60,9 @@ def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None
         return None
     if any(c.reading_match == "match" for c in valid):
         valid = [c for c in valid if c.reading_match == "match"]
-    wikdict = any(o.dataset_key in ("wikdict-en-ru", "wikdict-ru-en") for c in valid for o in c.origins)
-    if wikdict:
-        valid.sort(key=lambda c: (c.form_match == "surface", wikdict_sense_order(c)))
+    ordered = any(o.dataset_key in ORDERED_DATASETS for c in valid for o in c.origins)
+    if ordered:
+        valid.sort(key=lambda c: (c.form_match == "surface", source_sense_order(c)))
     by_sense = {r.sense_id: r for r in records}
     entries = []
     seen = set()
@@ -68,8 +77,11 @@ def native_card(db: Session, lang: str, token: dict, target: str) -> dict | None
                             "glosses": dict(r.glosses), "sense_id": r.sense_id,
                             "sense_position": r.sense_position, "sense_pos": r.sense_pos,
                             "dataset_key": r.dataset_key, "dataset_version": r.dataset_version,
-                            "external_id": r.external_id})
-    return {"translation": "; ".join(dict.fromkeys(c.gloss for c in valid[:1 if wikdict else 3])),
+                            "external_id": r.external_id, "source_vocabulary_level": r.source_vocabulary_level})
+    return {"translation": "; ".join(dict.fromkeys(c.gloss for c in valid[:1 if ordered else 3])),
             "translation_lang": target, "source": "dictionary", "trust": "dictionary",
             "entries": entries[:6], "level": next((r["level"] for r in entries if r["level"]), None),
-            "notice": "Словарные значения; точное значение зависит от контекста."}
+            "notice": ("Словарные значения; точное значение зависит от контекста."
+                       + (" Источник не содержит чтений: возможна неоднозначность омонимов."
+                          if lang == "ja" and entries and entries[0]["dataset_key"] == "wikdict-ja-ru"
+                          else ""))}
