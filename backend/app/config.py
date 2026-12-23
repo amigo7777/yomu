@@ -1,4 +1,6 @@
-from pydantic import Field
+import logging
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,8 +20,18 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me"
     jwt_days: int = 7
 
-    translation_provider: str = "madlad"  # madlad | nllb | claude
-    translation_fallback: str = "nllb"  # запасной переводчик (nllb | madlad | пусто): включается при ошибке или зацикливании основного
+    translation_provider: str = "madlad"  # only registered local providers
+    translation_fallback: str = ""  # reserved for a future approved local provider
+
+    @field_validator("translation_provider", "translation_fallback", mode="before")
+    @classmethod
+    def normalize_provider(cls, value, info):
+        if isinstance(value, str):
+            value = value.strip().lower()
+            if info.field_name == "translation_fallback" and value == "nllb":
+                logging.getLogger(__name__).warning("TRANSLATION_FALLBACK=nllb is retired and ignored; set TRANSLATION_FALLBACK= in .env")
+                return ""
+        return value
     translation_context_enabled: bool = True
     translation_context_max_sentences: int = Field(default=4, ge=1)
     translation_context_max_tokens: int = Field(default=400, ge=1, le=400)
@@ -28,7 +40,6 @@ class Settings(BaseSettings):
     translation_alignment_batch_size: int = Field(default=8, ge=1, le=32)
     translation_alignment_max_chars: int = Field(default=1000, ge=1, le=3000)
     translation_alignment_local_files_only: bool = True
-    nllb_model: str = "facebook/nllb-200-distilled-600M"
     madlad_model: str = "google/madlad400-3b-mt"
     madlad_quant: str = ""  # "" | 8bit | 4bit
     anthropic_api_key: str = ""

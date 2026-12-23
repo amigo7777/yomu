@@ -14,11 +14,9 @@ migration is required.
 | EN | RU, JA | RU |
 | RU | EN, JA, KO | EN |
 
-The new directions require local MADLAD/NLLB for both primary and optional
-fallback providers. An unsupported or same-language pair is rejected.
-MADLAD uses `<2en>`, `<2ja>` or `<2ko>`; NLLB uses
-`rus_Cyrl` as source and the corresponding `eng_Latn`, `jpn_Jpan` or
-`kor_Hang` target. Existing context grouping and sentence alignment are
+Since stage 8.2 the registered local provider is MADLAD only.
+An unsupported or same-language pair is rejected.
+MADLAD uses `<2en>`, `<2ja>` or `<2ko>`. Existing context grouping and sentence alignment are
 not expanded in this stage. Russian sentences are translated separately
 using the registered segmenter. Translation cache keys separate the
 directions and version the Russian analyzer independently.

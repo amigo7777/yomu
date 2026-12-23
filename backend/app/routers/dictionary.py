@@ -1,5 +1,4 @@
 import logging
-import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,7 +10,7 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import User
 from ..providers import FallbackTranslator, get_translator
-from ..providers.languages import SourceLanguage, TargetLanguage, default_target, requires_local, supports_local, validate_pair
+from ..providers.languages import LOCAL_PROVIDERS, SourceLanguage, TargetLanguage, default_target, supports_local, validate_pair
 from ..config import settings
 from .translate import cached
 from ..providers.cache_key import translation_cache_key
@@ -53,16 +52,12 @@ def lookup(body: LookupIn, db: Session = Depends(get_db), user: User = Depends(g
     target = body.target_lang or default_target(body.lang)
 
     def mt(word: str, context: str | None) -> tuple[str, str]:
-        if requires_local(body.lang, target) and not supports_local(
+        if not supports_local(
             settings.translation_provider, settings.translation_fallback.strip().lower(),
         ):
-            raise ValueError("This translation pair requires local MADLAD/NLLB providers")
-        # Distinguish languages, provider configuration, model and legacy
-        # context-sensitive provider requests. Never read old unscoped keys.
-        remote = "claude" in (settings.translation_provider, settings.translation_fallback.strip().lower())
+            raise ValueError("Only approved local translation providers are allowed")
+        # Provider/model/pair and the new local-only cache namespace are explicit.
         key = "word-v3:" + translation_cache_key(word, body.lang, False, target)
-        if remote:
-            key += json.dumps(context, ensure_ascii=False)
 
         def compute():
             translator = get_translator()
@@ -72,9 +67,12 @@ def lookup(body: LookupIn, db: Session = Depends(get_db), user: User = Depends(g
                 text, source = translator.translate_word(word, body.lang, context), translator.name
             else:
                 text, source = translator.translate_word(word, body.lang, context, target_lang=target), translator.name
+            if source not in LOCAL_PROVIDERS:
+                raise ValueError("Unapproved word translation provider")
             return {"v": clean_gloss(word, text, target), "source": source}
 
-        value = cached(db, key, compute, cacheable=lambda v: bool(v["v"]))
+        value = cached(db, key, compute, cacheable=lambda v: bool(v["v"]),
+                       admissible=lambda v: v.get("source") in LOCAL_PROVIDERS and bool(clean_gloss(word, v.get("v"), target)))
         if not value["v"]:
             raise ValueError("No suitable word translation")
         return value["v"], value["source"]

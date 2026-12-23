@@ -17,7 +17,7 @@ class AlignmentApiTests(unittest.TestCase):
 
     def test_supported(self):
         with patch.multiple(service.settings, translation_alignment_enabled=True,
-                            translation_provider="madlad", translation_fallback="nllb",
+                            translation_provider="madlad", translation_fallback="",
                             translation_alignment_max_chars=10):
             self.assertTrue(service.alignment_requested("ja", "猫。"))
             self.assertFalse(service.alignment_requested("ko", "고양이"))

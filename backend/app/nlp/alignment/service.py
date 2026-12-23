@@ -5,6 +5,7 @@ import logging
 from threading import Lock
 from ...config import settings
 from ...providers.result import TranslationResult
+from ...providers.languages import supports_local
 from .aligner import TranslationAligner
 from .labse import LabseEmbeddingProvider
 from .scorer import AlignmentProfile
@@ -39,8 +40,7 @@ def alignment_requested(lang: str, text: str, target_lang: str = "ru") -> bool:
     return (settings.translation_alignment_enabled
             and (lang, target_lang) in SUPPORTED_ALIGNMENT_PAIRS
             and len(text) <= settings.translation_alignment_max_chars
-            and settings.translation_provider in ("madlad", "nllb")
-            and settings.translation_fallback.strip().lower() in ("", "madlad", "nllb"))
+            and supports_local(settings.translation_provider, settings.translation_fallback))
 
 
 def try_alignment(result: TranslationResult) -> dict | None:

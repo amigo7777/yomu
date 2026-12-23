@@ -78,9 +78,9 @@ class EnglishSourceTests(unittest.TestCase):
             [(SourceSpan(text, 0, len(text)), {"ru": "Дети читали.", "ja": "子供たちは読んでいた。"}[target_lang])])
         db = Mock()
         db.get.return_value = None
-        with patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb"), \
+        with patch.multiple(settings, translation_provider="madlad", translation_fallback=""), \
                 patch.multiple(translate, get_translator=Mock(return_value=translator),
-                               get_explainer=Mock(), word_levels=Mock(return_value={})):
+                               word_levels=Mock(return_value={})):
             keys = []
             for target in ("ru", "ja"):
                 value = translate.translate(TranslateIn(lang="en", text=text, target_lang=target), db, Mock())
@@ -102,7 +102,6 @@ class EnglishSourceTests(unittest.TestCase):
                                                 + ":en-nlp-v1").encode()).hexdigest())
                 keys.append(key)
             self.assertNotEqual(*keys)
-            translate.get_explainer.assert_not_called()
         for source,target in (("en", "en"), ("ko", "ja"), ("ja", "ja"), ("ru", "ru")):
             with self.assertRaises(ValidationError):
                 TranslateIn(lang=source, text=text, target_lang=target)

@@ -12,19 +12,19 @@ from ..deps import get_current_user
 from ..models import DictEntry, TranslationCache, User
 from ..nlp import grammar, levels
 from ..nlp.alignment.service import alignment_requested, try_alignment
-from ..providers import get_explainer, get_translator
+from ..providers import get_translator
 from ..providers.cache_key import translation_cache_key
-from ..providers.languages import requires_local, supports_local
+from ..providers.languages import LOCAL_PROVIDERS, supports_local
 from ..schemas import TranslateIn
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["translate"])
 
 
-def cached(db: Session, key: str, fn, *, cacheable=lambda value: True):
+def cached(db: Session, key: str, fn, *, cacheable=lambda value: True, admissible=lambda value: True):
     k = hashlib.sha256(key.encode()).hexdigest()
     row = db.get(TranslationCache, k)
-    if row:
+    if row and admissible(row.value):
         return row.value
     value = fn()
     if cacheable(value):
@@ -48,13 +48,11 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
     text = body.text.strip()
     target_lang = body.target_lang
     source_module = nlp.get_source_module(body.lang)
-    if requires_local(body.lang, target_lang) and not supports_local(
+    if not supports_local(
         settings.translation_provider, settings.translation_fallback.strip().lower(),
     ):
-        raise HTTPException(503, "This translation pair requires local MADLAD/NLLB providers")
-    # Legacy explanations support only the original JA/KO → RU directions.
-    explainer = get_explainer() if body.explain and not requires_local(body.lang, target_lang) else None
-
+        raise HTTPException(503, "Only approved local translation providers are allowed")
+    # Legacy explain=true stays accepted; all analysis is rule-based and local.
     align = alignment_requested(body.lang, text, target_lang)
 
     def compute():
@@ -70,51 +68,31 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         if source_module.grammar is not None:
             result["grammar_patterns"] = source_module.grammar(tokens)
             result["grammar_offset_encoding"] = "unicode_codepoint"
-        translated = False
-        if explainer:
-            try:
-                ex = explainer.explain(text, body.lang, words)
-                if ex.get("translation"):
-                    result["translation"], result["source"] = ex["translation"], explainer.name
-                    translated = True
-                result["notes"] = ex.get("notes") or []
-                result["tip"] = ex.get("tip") or ""
-                result["explained"] = True
-                result["level"] = ex.get("level") or result["level"]
-            except Exception:
-                log.exception("Объяснение не получено, показываем разбор по правилам")
-        if not translated:
-            translator = get_translator()
-            if requires_local(body.lang, target_lang):
-                detailed = translator.translate_detailed(text, body.lang, target_lang=target_lang)
-                if (detailed.source_lang != body.lang or detailed.target_lang != target_lang
-                        or detailed.source_text != text):
-                    raise ValueError("Translation result does not match the requested language pair/text")
-                result["translation"], result["source"] = detailed.translation, detailed.provider
-                result["alignment"] = try_alignment(detailed) if align else None
-            elif align:
-                detailed = translator.translate_detailed(text, body.lang)
-                result["translation"], result["source"] = detailed.translation, detailed.provider
-                result["alignment"] = try_alignment(detailed)
-            else:
-                result["translation"], result["source"] = translator.translate(text, body.lang), translator.name
-        if align and translated:
-            result["alignment"] = None
+        translator = get_translator()
+        detailed = translator.translate_detailed(text, body.lang, target_lang=target_lang)
+        if (detailed.source_lang != body.lang or detailed.target_lang != target_lang
+                or detailed.source_text != text or detailed.provider not in LOCAL_PROVIDERS):
+            raise ValueError("Translation result does not match the requested pair/text or allowed provider")
+        if not isinstance(detailed.translation, str) or not detailed.translation.strip():
+            raise RuntimeError("Local translator returned an empty translation")
+        result["translation"], result["source"] = detailed.translation, detailed.provider
+        result["alignment"] = try_alignment(detailed) if align else None
         return result
 
-    key = translation_cache_key(text, body.lang, body.explain and explainer is not None, target_lang)
+    key = translation_cache_key(text, body.lang, False, target_lang)
     key += source_module.cache_suffix
     if align:
-        # Keep ja->ru cache keys byte-for-byte unchanged. English gets its
-        # own version, separate from the pre-6.2 translation-only cache.
+        # Separate translation-only and aligned results within the new cache namespace.
         version = "alignment-en-v1" if target_lang == "en" else "alignment-v1"
         key += f":{version}:" + settings.translation_alignment_model
     try:
         value = cached(db, key, compute,
-                       cacheable=lambda value: not align or value.get("alignment") is not None)
+                       cacheable=lambda value: not align or value.get("alignment") is not None,
+                       admissible=lambda value: isinstance(value, dict) and value.get("source") in LOCAL_PROVIDERS
+                       and isinstance(value.get("translation"), str) and bool(value["translation"].strip()))
         if body.lang == "ko" and isinstance(value.get("words"), list):
             value = {**value, "words": grammar.correct_cached_ko_words(value["words"])}
-        # Add language metadata on read, including legacy Russian cache entries.
+        # Add requested language metadata on every response.
         return {**value, "source_lang": body.lang, "target_lang": target_lang}
     except RuntimeError as e:
         raise HTTPException(503, str(e))

@@ -68,9 +68,9 @@ class RussianSourceTests(unittest.TestCase):
             [(SourceSpan(text, 0, len(text)), outputs[target_lang])])
         db = Mock()
         db.get.return_value = None
-        with patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb"), \
+        with patch.multiple(settings, translation_provider="madlad", translation_fallback=""), \
                 patch.multiple(translate, get_translator=Mock(return_value=translator),
-                               get_explainer=Mock(), word_levels=Mock()):
+                               word_levels=Mock()):
             keys = set()
             for target, output in outputs.items():
                 val = translate.translate(TranslateIn(lang="ru", text=text, target_lang=target), db, Mock())
@@ -87,7 +87,6 @@ class RussianSourceTests(unittest.TestCase):
                 self.assertEqual(key, hashlib.sha256((translation_cache_key(text, "ru", False, target) + ":ru-nlp-v2:grammar-v1").encode()).hexdigest())
                 keys.add(key)
             self.assertEqual(len(keys), 3)
-            translate.get_explainer.assert_not_called()
             translate.word_levels.assert_not_called()
 
     def test_word_card_english_only_and_vocabulary(self):
@@ -119,13 +118,13 @@ class RussianSourceTests(unittest.TestCase):
         db.execute.return_value.mappings.return_value.all.return_value = []
         db.get.return_value = None
         translator = Mock()
-        translator.name = "nllb"
+        translator.name = "madlad"
         translator.translate_word.return_value = "book"
-        with patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb"), \
+        with patch.multiple(settings, translation_provider="madlad", translation_fallback=""), \
                 patch.object(dictionary, "get_translator", return_value=translator):
             card = dictionary.lookup(dictionary.LookupIn(lang="ru", token=token), db, Mock())
             self.assertEqual(card["translation"], "book")
-            self.assertEqual(card["source"], "mt:nllb")
+            self.assertEqual(card["source"], "mt:madlad")
             translator.translate_word.assert_called_once_with("книга", "ru", None, target_lang="en")
         with patch.multiple(settings, translation_provider="madlad", translation_fallback="claude"), \
                 patch.object(dictionary, "get_translator") as factory:

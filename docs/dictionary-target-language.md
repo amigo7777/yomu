@@ -43,7 +43,7 @@ attempted rather than translating an English/Russian dictionary gloss via
 a pivot. Clear wrong-script or degenerate MT outputs are omitted; this
 heuristic does not guarantee linguistic correctness. The card reports
 dictionary, enrichment, local auto-translation or no result separately.
-New language pairs require local MADLAD/NLLB; this change adds no remote
+All language pairs require local MADLAD (since stage 8.2); this change adds no remote
 provider integration. Explicit pre-existing JA/KO → RU provider settings
 are retained.
 

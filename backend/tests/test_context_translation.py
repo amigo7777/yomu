@@ -3,10 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.config import settings
-from app.providers import FallbackTranslator
 from app.providers.context_input import japanese_inputs
 from app.providers.madlad import MadladTranslator
-from app.providers.nllb import NllbTranslator
 
 
 class ContextTranslationTests(unittest.TestCase):
@@ -33,20 +31,6 @@ class ContextTranslationTests(unittest.TestCase):
         self.assertTrue(all(s.startswith("<2ru> ") and not k["truncation"]
                             and k["add_special_tokens"] for s, k in calls))
 
-    def test_nllb_group_and_language(self):
-        model = NllbTranslator()
-        class Tokenizer:
-            src_lang = None
-            def __call__(self, text, **kwargs):
-                assert self.src_lang == "jpn_Jpan"
-                assert not kwargs["truncation"]
-                assert kwargs["add_special_tokens"]
-                return SimpleNamespace(input_ids=list(text))
-        model._tok = Tokenizer()
-        with patch.object(model, "_load"), patch.object(model, "_run", return_value="ru") as run:
-            self.assertEqual(model.translate("猫。犬。", "ja"), "ru")
-            run.assert_called_once_with("猫。犬。", "ja", 4, contextual=True, target_lang="ru")
-
     def test_disabled(self):
         model = MadladTranslator()
         with patch.object(settings, "translation_context_enabled", False), patch.object(model, "_load"), patch.object(model, "_sentence", return_value="ru") as run:
@@ -54,8 +38,8 @@ class ContextTranslationTests(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
 
     def test_korean_unchanged(self):
-        model = NllbTranslator()
-        with patch.object(model, "_load"), patch.object(model, "_run", return_value="ru") as run:
+        model = MadladTranslator()
+        with patch.object(model, "_load"), patch.object(model, "_sentence", return_value="ru") as run:
             self.assertEqual(model.translate("고양이. 개.", "ko"), "ru ru")
             self.assertEqual(run.call_count, 2)
 
@@ -72,10 +56,11 @@ class ContextTranslationTests(unittest.TestCase):
     def test_empty(self):
         self.assertEqual(japanese_inputs("  ", len), [])
 
-    def test_fallback(self):
-        primary, fallback = MadladTranslator(), NllbTranslator()
-        translator = FallbackTranslator(primary, fallback)
-        with patch.object(primary, "translate", side_effect=RuntimeError("failed")), patch.object(fallback, "translate", return_value="ru") as run:
-            self.assertEqual(translator.translate("猫。犬。", "ja"), "ru")
-            run.assert_called_once_with("猫。犬。", "ja")
-            self.assertEqual(translator.name, "nllb")
+    def test_failed_strict_retry_is_not_returned_as_translation(self):
+        from app.providers.madlad import DegenerateOutput
+        model = MadladTranslator()
+        with patch.object(model, "_safe_run", return_value="кот кот кот кот кот") as run:
+            with self.assertRaises(DegenerateOutput):
+                model._sentence("猫。")
+            self.assertEqual(run.call_count, 2)
+            self.assertTrue(run.call_args.kwargs["strict"])

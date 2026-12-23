@@ -15,7 +15,6 @@ from app.main import app
 from app.nlp.dictionary_candidates import LexicalRecord, build_candidates
 from app.providers import FallbackTranslator
 from app.providers.madlad import MadladTranslator
-from app.providers.nllb import NllbTranslator
 from app.providers.word_batch import clean_gloss
 from app.routers.dictionary import WordMeaningsIn
 from app.security import create_token
@@ -27,7 +26,7 @@ class WordMeaningsTests(unittest.TestCase):
         self.db.execute.return_value.all.return_value = []
         self.db.scalars.return_value.all.return_value = []
         self.db.execute.return_value.mappings.return_value.all.return_value = []
-        self.config = patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb", jwt_secret="test-meaning-secret-"*4)
+        self.config = patch.multiple(settings, translation_provider="madlad", translation_fallback="", jwt_secret="test-meaning-secret-"*4)
         self.config.start()
         self.addCleanup(self.config.stop)
 
@@ -60,17 +59,17 @@ class WordMeaningsTests(unittest.TestCase):
 
     def test_bulk_dictionary_reads_and_word_batch_dedup_cache(self):
         translator = Mock()
-        translator.translate_word_batch.side_effect = lambda words, lang, *, target_lang: ("nllb", ["book" for _ in words])
+        translator.translate_word_batch.side_effect = lambda words, lang, *, target_lang: ("madlad", ["book" for _ in words])
         with patch.object(service, "get_translator", return_value=translator):
             value = service.meanings(self.db,"ru","книга книгу книга.","en","A book.",None,0)
         self.assertEqual(self.db.scalars.call_count,2)
         self.assertEqual(self.db.execute.call_count,2)  # one native read, one cache read
         translator.translate_word_batch.assert_called_once_with(["книга"],"ru",target_lang="en")
         self.assertEqual([(w["surface"],w["text"],w["source"]) for w in value["words"]],
-                         [("книга","book","nllb"),("книгу","book","nllb"),("книга","book","nllb")])
+                         [("книга","book","madlad"),("книгу","book","madlad"),("книга","book","madlad")])
         self.assertEqual(self.db.merge.call_count,1)
         key = self.db.merge.call_args.args[0].key
-        self.db.execute.return_value.all.return_value = [(key,{"text":"book","source":"nllb"})]
+        self.db.execute.return_value.all.return_value = [(key,{"text":"book","source":"madlad"})]
         with patch.object(service, "get_translator") as factory:
             value = service.meanings(self.db,"ru","книга.","en","Book.",None,0)
         factory.assert_not_called()
@@ -151,7 +150,7 @@ class BatchProviderTests(unittest.TestCase):
         class Batch(dict):
             def to(self, device):
                 return self
-        for cls in (MadladTranslator,NllbTranslator):
+        for cls in (MadladTranslator,):
             provider = cls()
             provider._tok = Mock()
             provider._tok.return_value=Batch(input_ids=SimpleNamespace(shape=(2,7)),attention_mask=Mock())
@@ -165,25 +164,21 @@ class BatchProviderTests(unittest.TestCase):
             args, kw=provider._tok.call_args
             self.assertTrue(kw["padding"])
             self.assertIn("attention_mask",provider._model.generate.call_args.kwargs)
-            if cls is MadladTranslator:
-                self.assertEqual(args[0],["<2ja> книга","<2ja> кошка"])
-            else:
-                self.assertEqual(provider._tok.src_lang,"rus_Cyrl")
-                provider._tok.convert_tokens_to_ids.assert_called_once_with("jpn_Jpan")
-                self.assertEqual(provider._model.generate.call_args.kwargs["forced_bos_token_id"],42)
+            self.assertEqual(args[0],["<2ja> книга","<2ja> кошка"])
 
     def test_fallback_local_only_and_size_limit(self):
         primary,fallback=Mock(),Mock()
-        primary.name,fallback.name="madlad","nllb"
+        primary.name,fallback.name="madlad","future-local"
         primary.translate_word_batch.side_effect=RuntimeError()
-        fallback.translate_word_batch.return_value=("nllb",["cat"])
+        fallback.translate_word_batch.return_value=("future-local",["cat"])
         service=FallbackTranslator(primary,fallback)
-        self.assertEqual(service.translate_word_batch(["猫"],"ja",target_lang="en"),("nllb",["cat"]))
+        with patch("app.providers.languages.LOCAL_PROVIDERS", frozenset({"madlad", "future-local"})):
+            self.assertEqual(service.translate_word_batch(["猫"],"ja",target_lang="en"),("future-local",["cat"]))
         self.assertEqual(service.name, "madlad")
         fallback.name="claude"
         with self.assertRaises(ValueError):
             service.translate_word_batch(["猫"],"ja",target_lang="en")
-        for cls in (MadladTranslator,NllbTranslator):
+        for cls in (MadladTranslator,):
             model=cls()
             with patch.object(model,"_load") as load, self.assertRaises(ValueError):
                 model.translate_word_batch(["猫"]*9,"ja",target_lang="en")

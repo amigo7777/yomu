@@ -23,10 +23,11 @@ class MadladTranslator:
     """
 
     name = "madlad"
-    # True, когда есть запасной переводчик: тогда лучше отдать ему текст, чем показывать обрезанный перевод
-    raise_on_degenerate = False
+    # Never silently collapse corrupt output into an apparently valid translation.
+    raise_on_degenerate = True
 
-    def __init__(self) -> None:
+    def __init__(self, *, local_files_only: bool = False) -> None:
+        self._local_files_only = local_files_only
         self._lock = threading.Lock()
         self._tok = None
         self._model = None
@@ -40,13 +41,12 @@ class MadladTranslator:
             from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
         except ImportError as e:
             raise RuntimeError(
-                "Локальный перевод не установлен (образ собран с WITH_NLLB=0). "
-                "Включите WITH_NLLB=1 или TRANSLATION_PROVIDER=claude."
+                "Локальный перевод не установлен: установите requirements-ml.txt."
             ) from e
 
         cuda = torch.cuda.is_available()
         self._device = "cuda" if cuda else "cpu"
-        self._tok = AutoTokenizer.from_pretrained(settings.madlad_model)
+        self._tok = AutoTokenizer.from_pretrained(settings.madlad_model, local_files_only=self._local_files_only)
         quant = settings.madlad_quant.strip().lower()
         kwargs: dict = {}
         # T5-модели в fp16 могут давать переполнение, поэтому bf16 предпочтительнее, где он поддерживается
@@ -65,11 +65,22 @@ class MadladTranslator:
             kwargs["torch_dtype"] = dtype
             if not bf16 and cuda:
                 log.warning("bf16 недоступен: в fp16 MADLAD может выдавать мусор; при проблемах задайте MADLAD_QUANT=8bit")
-        model = AutoModelForSeq2SeqLM.from_pretrained(settings.madlad_model, low_cpu_mem_usage=True, **kwargs)
+        model = AutoModelForSeq2SeqLM.from_pretrained(settings.madlad_model, low_cpu_mem_usage=True, local_files_only=self._local_files_only, **kwargs)
         if "device_map" not in kwargs:
             model = model.to(self._device)
         self._model = model.eval()
         log.info("MADLAD загружен: device=%s dtype=%s quant=%s", self._device, dtype, quant or "нет")
+
+    def prepare(self) -> dict:
+        """Load once, expose actual device/model metadata for offline evaluation."""
+        with self._lock:
+            self._load()
+            config = getattr(self._model, "config", None)
+            quant = settings.madlad_quant.strip().lower()
+            return {"device": self._device,
+                    "dtype": str(getattr(self._model, "dtype", "unknown")),
+                    "quantization": quant if self._device == "cuda" and quant in ("8bit", "4bit") else "none",
+                    "model_revision": getattr(config, "_commit_hash", None)}
 
     def _run(self, text: str, beams: int, strict: bool = False, *, contextual: bool = False, target_lang: str = "ru") -> str:
         import torch
@@ -101,13 +112,11 @@ class MadladTranslator:
         out = self._safe_run(text, contextual=contextual, target_lang=target_lang)
         if not textcheck.looks_degenerate(out, text):
             return out
-        log.warning("MADLAD зациклился, повтор с ограничением повторов: %.60s", text)
+        log.warning("MADLAD: подозрительный результат, повтор с ограничением повторов")
         out = self._safe_run(text, strict=True, contextual=contextual, target_lang=target_lang)
         if not textcheck.looks_degenerate(out, text):
             return out
-        if self.raise_on_degenerate:
-            raise DegenerateOutput(text[:60])
-        return textcheck.collapse_repeats(out)
+        raise DegenerateOutput("MADLAD не смог сформировать корректный перевод после повторной попытки")
 
     def translate(self, text: str, lang: str, *, target_lang: str = "ru") -> str:
         return self.translate_detailed(text, lang, target_lang=target_lang).translation

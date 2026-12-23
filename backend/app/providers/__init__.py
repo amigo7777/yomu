@@ -8,17 +8,16 @@ log = logging.getLogger(__name__)
 
 
 def _make(name: str):
-    if name == "claude":
-        from .claude import ClaudeProvider
-
-        return ClaudeProvider()
     if name == "madlad":
         from .madlad import MadladTranslator
 
         return MadladTranslator()
-    from .nllb import NllbTranslator
+    raise RuntimeError(f"Unsupported translation provider: {name}. Set TRANSLATION_PROVIDER=madlad and TRANSLATION_FALLBACK=.")
 
-    return NllbTranslator()
+
+def validate_translation_configuration() -> None:
+    if not supports_local(settings.translation_provider, settings.translation_fallback):
+        raise RuntimeError("Only approved local translation providers are allowed. Set TRANSLATION_PROVIDER=madlad and TRANSLATION_FALLBACK=.")
 
 
 class FallbackTranslator:
@@ -47,7 +46,7 @@ class FallbackTranslator:
     def _translation(self, method: str, text: str, lang: str, target_lang: str):
         validate_pair(lang, target_lang)
         if requires_local(lang, target_lang) and not supports_local(self.primary.name, self.fallback.name):
-            raise ValueError("This translation pair requires local MADLAD/NLLB providers")
+            raise ValueError("This translation pair requires approved local translation providers")
         if target_lang == "ru" and lang != "en":
             # Preserve the old call contract, including legacy providers.
             return self._call(method, text, lang)
@@ -64,7 +63,7 @@ class FallbackTranslator:
         target = default_target(lang) if target_lang is None else target_lang
         validate_pair(lang, target)
         if requires_local(lang, target) and not supports_local(self.primary.name, self.fallback.name):
-            raise ValueError("This translation pair requires local MADLAD/NLLB providers")
+            raise ValueError("This translation pair requires approved local translation providers")
         if target == "ru":
             return self._call("translate_word", word, lang, context)
         return self._call("translate_word", word, lang, context, target_lang=target)
@@ -75,7 +74,7 @@ class FallbackTranslator:
         """Return the actual provider with the result, without shared name state."""
         validate_pair(lang, target_lang)
         if requires_local(lang, target_lang) and not supports_local(self.primary.name, self.fallback.name):
-            raise ValueError("This translation pair requires local MADLAD/NLLB providers")
+            raise ValueError("This translation pair requires approved local translation providers")
         kwargs = {} if target_lang == "ru" else {"target_lang": target_lang}
         try:
             return self.primary.translate_word(word, lang, context, **kwargs), self.primary.name
@@ -86,7 +85,7 @@ class FallbackTranslator:
     def translate_word_batch(self, words: list[str], lang: str, *, target_lang: str) -> tuple[str, list[str | None]]:
         validate_pair(lang, target_lang)
         if not supports_local(self.primary.name, self.fallback.name):
-            raise ValueError("Word batches require local MADLAD/NLLB providers")
+            raise ValueError("Word batches require approved local translation providers")
         # Unlike the legacy word route, batch outcomes carry the actual
         # provider. Do not overwrite the shared last-sentence provider name.
         try:
@@ -97,19 +96,14 @@ class FallbackTranslator:
 
 
 @lru_cache
-def get_translator():
-    primary = _make(settings.translation_provider)
-    fb = settings.translation_fallback.strip().lower()
-    if fb and fb != settings.translation_provider:
-        return FallbackTranslator(primary, _make(fb))
+def _get_translator(primary_name: str, fallback_name: str):
+    primary = _make(primary_name)
+    if fallback_name and fallback_name != primary_name:
+        return FallbackTranslator(primary, _make(fallback_name))
     return primary
 
 
-@lru_cache
-def get_explainer():
-    """Объяснения даёт Claude, если указан ключ. Иначе — только разбор по правилам."""
-    if not settings.anthropic_api_key:
-        return None
-    from .claude import ClaudeProvider
+def get_translator():
+    validate_translation_configuration()
+    return _get_translator(settings.translation_provider, settings.translation_fallback)
 
-    return ClaudeProvider()

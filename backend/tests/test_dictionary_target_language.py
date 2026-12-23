@@ -6,7 +6,6 @@ from pydantic import ValidationError
 
 from app import kb
 from app.config import settings
-from app.providers import FallbackTranslator
 from app.providers.languages import SUPPORTED_TRANSLATION_PAIRS
 from app.routers import dictionary
 
@@ -34,24 +33,24 @@ class DictionaryLanguageTests(unittest.TestCase):
         db = empty_db()
         tok = {"s": "книгу", "l": "книга", "p": "NOUN"}
         translator = Mock()
-        translator.name = "nllb"
+        translator.name = "madlad"
         translator.translate_word.side_effect = lambda word, lang, context, target_lang: {
             "en": "book", "ja": "本", "ko": "책"}[target_lang]
         keys = set()
-        with patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb"), \
+        with patch.multiple(settings, translation_provider="madlad", translation_fallback=""), \
                 patch.object(dictionary, "get_translator", return_value=translator):
             for target, want in (("en", "book"), ("ja", "本"), ("ko", "책")):
                 req = dictionary.LookupIn(lang="ru", token=tok, target_lang=target)
                 card = dictionary.lookup(req, db, Mock())
                 self.assertEqual((card["translation"], card["translation_lang"], card["source"]),
-                                 (want, target, "mt:nllb"))
+                                 (want, target, "mt:madlad"))
                 row = db.merge.call_args.args[0]
                 keys.add(row.key)
-                self.assertEqual(row.value, {"v": want, "source": "nllb"})
+                self.assertEqual(row.value, {"v": want, "source": "madlad"})
                 translator.translate_word.assert_called_with("книга", "ru", None, target_lang=target)
                 db.get.return_value = row
                 before = translator.translate_word.call_count
-                self.assertEqual(dictionary.lookup(req, db, Mock())["source"], "mt:nllb")
+                self.assertEqual(dictionary.lookup(req, db, Mock())["source"], "mt:madlad")
                 self.assertEqual(translator.translate_word.call_count, before)
                 db.get.return_value = None
             self.assertEqual(len(keys), 3)
@@ -71,19 +70,18 @@ class DictionaryLanguageTests(unittest.TestCase):
         self.assertEqual(card["target_lang"], "en")
         factory.assert_not_called()
 
-    def test_fallback_source_does_not_depend_on_shared_name(self):
-        primary, fallback = Mock(), Mock()
-        primary.name, fallback.name = "madlad", "nllb"
-        primary.translate_word.side_effect = RuntimeError("failed")
-        fallback.translate_word.return_value = "book"
-        service = FallbackTranslator(primary, fallback)
-        with patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb"), \
-                patch.object(dictionary, "get_translator", return_value=service):
-            card = dictionary.lookup(dictionary.LookupIn(lang="ja", token={"s": "ほん"}, target_lang="en"),
-                                     empty_db(), Mock())
-        self.assertEqual((card["translation"], card["source"]), ("book", "mt:nllb"))
-        self.assertEqual(service.name, "madlad")
-        fallback.translate_word.assert_called_once_with("ほん", "ja", None, target_lang="en")
+    def test_rejects_retired_provider_cache_even_under_current_key(self):
+        db = empty_db()
+        db.get.return_value = Mock(value={"v": "old", "source": "nllb"})
+        translator = Mock(name="translator")
+        translator.name = "madlad"
+        translator.translate_word.return_value = "book"
+        with patch.multiple(settings, translation_provider="madlad", translation_fallback=""), \
+                patch.object(dictionary, "get_translator", return_value=translator):
+            card = dictionary.lookup(dictionary.LookupIn(lang="ja", token={"s": "ほん"}, target_lang="en"), db, Mock())
+        self.assertEqual((card["translation"], card["source"]), ("book", "mt:madlad"))
+        translator.translate_word.assert_called_once()
+        self.assertEqual(db.merge.call_args.args[0].value["source"], "madlad")
 
     def test_grammar_and_name_are_not_lexical_translations(self):
         mt = Mock()
