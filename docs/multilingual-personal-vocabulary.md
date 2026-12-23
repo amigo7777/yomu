@@ -120,8 +120,11 @@ Save from an open word card on any supported target. Only that displayed
 value is saved, never a hidden supplemental gloss or stale response.
 Pending saves are tracked per lemma and language. Name cards save the
 Cyrillic reading explicitly, not a claimed English translation. The
-personal dictionary has source tabs, target filter, search by word/reading/
-meaning, separate context and book links, per-value deletion, and
+personal dictionary labels the source tabs “Язык оригинала” and the target
+filter “Язык перевода”. The target filter lists only supported pairs for the
+selected source (all targets when all sources are selected). Changing source
+preserves a compatible target or resets an incompatible one to all targets.
+There is search by word/reading/meaning, separate context and book links, per-value deletion, and
 confirmation before deleting an entire word.
 
 ## Upgrade and verification

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, errMsg, Lang, LANG_NAME, TargetLang, TARGET_LANG_NAME, VocabItem, VocabTranslation } from "../api";
+import { api, errMsg, Lang, LANG_NAME, TargetLang, TARGET_LANG_NAME, TARGET_LANGS, VocabItem, VocabTranslation } from "../api";
 
 const TRUST_LABEL = { curated: "Справочник", dictionary: "Словарь", auto: "Автоматически, возможна неточность" };
+const ALL_TARGETS = Array.from(new Set(Object.values(TARGET_LANGS).flat()));
 
 function Value({ value, lang, busy, onRemove }: {
   value: VocabTranslation; lang: Lang; busy: boolean; onRemove: () => void;
@@ -40,6 +41,13 @@ export default function Vocab() {
     return () => { cancelled = true; };
   }, []);
 
+  function changeSource(next: Lang | "all") {
+    setFilter(next);
+    // Keep a compatible selection; otherwise show all targets for the new source.
+    setTarget(previous => next === "all" || previous === "all" || TARGET_LANGS[next].includes(previous)
+      ? previous : "all");
+  }
+
   async function remove(id: number, targetLang?: TargetLang) {
     if (busy !== null) return;
     if (targetLang === undefined && !window.confirm("Удалить слово и все его сохранённые значения?")) return;
@@ -72,18 +80,21 @@ export default function Vocab() {
     <main className="page">
       <h2>Мой словарь</h2>
       <div className="vocab-filters">
-        <div className="tabs" role="tablist" aria-label="Исходный язык">
-          {(["all", "ja", "ko", "en", "ru"] as const).map(f => (
-            <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>
-              {f === "all" ? "Все" : LANG_NAME[f]}
-            </button>
-          ))}
+        <div className="vocab-source-filter">
+          <span id="vocab-source-label" className="vocab-filter-label">Язык оригинала</span>
+          <div className="tabs" role="tablist" aria-labelledby="vocab-source-label">
+            {(["all", "ja", "ko", "en", "ru"] as const).map(f => (
+              <button key={f} role="tab" aria-selected={filter === f} className={filter === f ? "on" : ""} onClick={() => changeSource(f)}>
+                {f === "all" ? "Все" : LANG_NAME[f]}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="vocab-controls">
-          <label>Язык значения
+          <label>Язык перевода
             <select value={target} onChange={e => setTarget(e.target.value as TargetLang | "all")}>
               <option value="all">Все языки</option>
-              {(["ru", "en", "ja", "ko"] as const).map(l => <option key={l} value={l}>{TARGET_LANG_NAME[l]}</option>)}
+              {(filter === "all" ? ALL_TARGETS : TARGET_LANGS[filter]).map(l => <option key={l} value={l}>{TARGET_LANG_NAME[l]}</option>)}
             </select>
           </label>
           <label>Поиск по словарю

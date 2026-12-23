@@ -720,8 +720,30 @@ function makeResult(b, reason=null) {
   await handEntry.waitFor();
   assert.equal(await handEntry.locator('.vocab-value').count(),2);
   await page.getByText('Старая запись · язык значения не подтверждён',{exact:true}).waitFor();
+  const sourceTabs=page.getByRole('tablist',{name:'Язык оригинала'});
+  const targetFilter=page.getByLabel('Язык перевода');
+  const targetOptions=()=>targetFilter.locator('option').evaluateAll(options=>options.map(o=>o.value));
+  assert.deepEqual(await targetOptions(),['all','ru','en','ja','ko']);
+  await targetFilter.selectOption('ko');
+  await sourceTabs.getByRole('tab',{name:'Русский',exact:true}).click();
+  assert.deepEqual(await targetOptions(),['all','en','ja','ko']);
+  assert.equal(await targetFilter.inputValue(),'ko');
+  await sourceTabs.getByRole('tab',{name:'Английский'}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','ja']);
+  assert.equal(await targetFilter.inputValue(),'all');
+  await targetFilter.selectOption('ru');
+  await sourceTabs.getByRole('tab',{name:'Корейский'}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','en']);
+  assert.equal(await targetFilter.inputValue(),'ru');
+  await sourceTabs.getByRole('tab',{name:'Японский'}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','en']);
+  assert.equal(await targetFilter.inputValue(),'ru');
+  await sourceTabs.getByRole('tab',{name:'Все',exact:true}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','en','ja','ko']);
+  assert.equal(await targetFilter.inputValue(),'ru');
+  console.log('PASS source and target filter labels, supported pairs, compatible selection and automatic reset');
   await page.getByRole('tab',{name:'Японский'}).click();
-  await page.getByLabel('Язык значения').selectOption('en');
+  await targetFilter.selectOption('en');
   await handEntry.getByText('hand; arm',{exact:true}).waitFor();
   assert.equal(await page.locator('.vocab-entry').count(),1);
   assert.equal(await handEntry.locator('.vocab-value').count(),1);
@@ -733,7 +755,7 @@ function makeResult(b, reason=null) {
   await handEntry.getByRole('button',{name:'Убрать значение · Английский'}).click();
   await page.getByText('По выбранным условиям ничего не найдено.',{exact:true}).waitFor();
   await page.getByLabel('Поиск по словарю').fill('');
-  await page.getByLabel('Язык значения').selectOption('ru');
+  await targetFilter.selectOption('ru');
   await handEntry.getByText('рука',{exact:true}).waitFor();
   assert.equal(await handEntry.locator('.vocab-value').count(),1);
   assert.equal(vocabStore.get('ja:手').translations.length,1);
@@ -741,7 +763,7 @@ function makeResult(b, reason=null) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   console.log('PASS grouped personal dictionary, target and source filters, search, legacy label, individual removal and mobile layout');
   await page.getByRole('tab',{name:'Русский',exact:true}).click();
-  await page.getByLabel('Язык значения').selectOption('all');
+  assert.equal(await targetFilter.inputValue(),'all');
   const readEntry=page.locator('.vocab-entry').filter({has:page.locator('.vocab-word').getByText('читать',{exact:true})});
   await readEntry.waitFor();
   assert.equal(await readEntry.locator('.vocab-value').count(),3);
@@ -765,6 +787,6 @@ function makeResult(b, reason=null) {
   assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isEnabled(),true);
   console.log('PASS reload restores saved-state per language; removed English value is saveable again');
   assert.deepEqual(errors,[]);
-  console.log('ALL 32 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
+  console.log('ALL 33 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

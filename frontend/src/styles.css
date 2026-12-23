@@ -138,6 +138,8 @@ summary { cursor: pointer; font-weight: 600; }
 
 /* Personal vocabulary: group independent language values under one lemma. */
 .vocab-filters { display: grid; gap: .75rem; }
+.vocab-source-filter { display: grid; gap: .3rem; }
+.vocab-filter-label { font-size: .9rem; }
 .vocab-filters .tabs { flex-wrap: wrap; margin-bottom: 0; }
 .vocab-controls { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .vocab li.vocab-entry { display: grid; gap: .8rem; align-items: stretch; min-width: 0; }
