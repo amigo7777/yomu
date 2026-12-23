@@ -135,3 +135,18 @@ summary { cursor: pointer; font-weight: 600; }
 .context-match-value { color: var(--accent); font-size: 1.15rem; font-weight: 600; }
 .context-gloss { display: grid; gap: 0.15rem; }
 .selbar .btn { flex-shrink: 0; }
+
+/* Personal vocabulary: group independent language values under one lemma. */
+.vocab-filters { display: grid; gap: .75rem; }
+.vocab-source-filter { display: grid; gap: .3rem; }
+.vocab-filter-label { font-size: .9rem; }
+.vocab-filters .tabs { flex-wrap: wrap; margin-bottom: 0; }
+.vocab-controls { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.vocab li.vocab-entry { display: grid; gap: .8rem; align-items: stretch; min-width: 0; }
+.vocab-entry-heading, .vocab-value-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; justify-content: space-between; }
+.vocab-entry-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.vocab-value { display: grid; gap: .35rem; padding: .65rem 0 0 .75rem; border-top: 1px solid var(--rule); overflow-wrap: anywhere; min-width: 0; }
+.vocab-value-heading { justify-content: flex-start; }
+.vocab-value-heading button { margin-left: auto; }
+.vocab-translation { font-size: 1.03rem; }
+.vocab-context { white-space: pre-wrap; }

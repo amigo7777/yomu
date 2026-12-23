@@ -1,9 +1,9 @@
-import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { memo, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, Book, DictionarySource, errMsg, ExpressionLookupIn, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut } from "../api";
+import { api, Book, DictionarySource, errMsg, ExpressionLookupIn, GrammarView, Lang, LookupCard, Para, TargetLang, TARGET_LANGS, TARGET_LANG_NAME, Token, TranslateOut, VocabKey } from "../api";
 import "../kb.css";
 import {
-  ContextCache, canSaveLookup, lookupMatchesLanguage, cpLength, cpSlice, displayGloss, expressionInput, makeContextInput, phraseSelection, rangeRequest,
+  ContextCache, canSaveLookup, lookupMatchesLanguage, makeVocabSave, vocabKey, vocabSavedWords, cpLength, cpSlice, displayGloss, expressionInput, makeContextInput, phraseSelection, rangeRequest,
   relativeSelection, responseMatchesInput, reuseTranslation, sentenceAt, sentenceRequest,
   suggestedMatch, tokenRanges, translationMatchesLanguage, wordSelection,
   type ParagraphRange, type SourceSelection, type TextRequest,
@@ -42,7 +42,7 @@ const Paragraph = memo(function Paragraph(props: {
               key={ti}
               data-pi={pi}
               data-ti={ti}
-              className={"w" + (selTi === ti ? " on" : "") + (saved.has(t.l ?? "") ? " saved" : "")}
+              className={"w" + (selTi === ti ? " on" : "") + (saved.has(t.l || t.s) ? " saved" : "")}
             >
               {content(t, ti)}
             </span>
@@ -117,6 +117,7 @@ function WordCard(props: {
   targetLang: TargetLang;
   lookupErr: string;
   saved: boolean;
+  saving: boolean;
   onSave: () => void;
   onSentence: () => void;
   onParagraph: () => void;
@@ -124,7 +125,7 @@ function WordCard(props: {
   contextBusy: boolean;
   expression: ExpressionLookupIn | null;
 }) {
-  const { tok, lang, card, targetLang, lookupErr, saved, onSave, onSentence, onParagraph, onContext, contextBusy } = props;
+  const { tok, lang, card, targetLang, lookupErr, saved, saving, onSave, onSentence, onParagraph, onContext, contextBusy } = props;
   const reading = card?.reading ?? (lang === "ja" ? tok.r : tok.ro);
   const showReading = reading && reading !== tok.s;
   const canSave = canSaveLookup(card, lang, targetLang, tok.s);
@@ -257,12 +258,10 @@ function WordCard(props: {
       {card?.notice && <p className="notice">{card.notice}</p>}
       {props.expression && <ExpressionLookup key={JSON.stringify(props.expression)} input={props.expression} />}
 
-      {card && card.kind !== "grammar" && !saved && targetLang !== (lang === "ru" ? "en" : "ru") &&
-        <p className="muted small">Для сохранения в личный словарь пока выберите язык: {TARGET_LANG_NAME[lang === "ru" ? "en" : "ru"]}.</p>}
       <div className="actions">
         {card?.kind !== "grammar" && (
-          <button className="btn primary small" onClick={onSave} disabled={saved || !canSave}>
-            {saved ? "В словаре" : "Сохранить в словарь"}
+          <button className="btn primary small" onClick={onSave} disabled={saved || saving || !canSave}>
+            {saved ? "В словаре" : saving ? "Сохраняю…" : "Сохранить в словарь"}
           </button>
         )}
         <button className="btn ghost small" onClick={onSentence}>Предложение</button>
@@ -366,7 +365,10 @@ function ReaderBook({ id }: { id: string }) {
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [vocabKeys, setVocabKeys] = useState<VocabKey[]>([]);
+  const pendingSaves = useRef(new Set<string>());
+  const [savingKeys, setSavingKeys] = useState<Set<string>>(new Set());
+  const [saveError, setSaveError] = useState<{key: string; message: string} | null>(null);
 
   const [sel, setSel] = useState<Sel | null>(null);
   const [card, setCard] = useState<LookupCard | null>(null);
@@ -418,7 +420,15 @@ function ReaderBook({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => {
-    if (book) api.vocabLemmas(book.lang).then((l) => setSaved(new Set(l))).catch(() => {});
+    if (!book) return;
+    const controller = new AbortController();
+    api.vocabKeys(book.lang, controller.signal).then(keys => {
+      if (!controller.signal.aborted) {
+        // Merge a save completed while the initial key request was pending.
+        setVocabKeys(current => [...new Map([...keys, ...current].map(k => [vocabKey(k.word, k.target_lang), k])).values()]);
+      }
+    }).catch(() => {});
+    return () => controller.abort();
   }, [book]);
 
   const loadMore = useCallback(async () => {
@@ -674,29 +684,38 @@ function ReaderBook({ id }: { id: string }) {
     if (!sel || !book) return;
     const p = paras[sel.pi];
     const t = p.tokens[sel.ti];
-    const lemma = t.l ?? t.s;
-    if (!canSaveLookup(card, book.lang, targetLang, t.s)) return;
-    const first = card?.translation ?? null;
+    const input = makeVocabSave(card, book.lang, targetLang, t, sentenceAt(p, sel.ti, book.lang), book.id);
+    if (!input) return;
+    const key = vocabKey(input.word, input.target_lang);
+    if (pendingSaves.current.has(key) || vocabKeys.some(k => vocabKey(k.word, k.target_lang) === key)) return;
+    pendingSaves.current.add(key);
+    setSavingKeys(new Set(pendingSaves.current));
+    setSaveError(null);
     try {
-      await api.addVocab({
-        lang: book.lang,
-        word: lemma,
-        surface: t.s,
-        reading: (card?.reading ?? (book.lang === "ja" ? t.r : t.ro)) || null,
-        translation: first,
-        context: sentenceAt(p, sel.ti, book.lang),
-        book_id: book.id,
-      });
-      setSaved((s) => new Set(s).add(lemma));
+      const result = await api.addVocab(input);
+      if (result.lang !== input.lang || result.word !== input.word ||
+          !result.translations?.some(v => v.target_lang === input.target_lang)) {
+        throw new Error("Сервер не подтвердил сохранение выбранного языка.");
+      }
+      setVocabKeys(current => [...new Map([...current, {word: input.word, target_lang: input.target_lang}]
+        .map(k => [vocabKey(k.word, k.target_lang), k])).values()]);
     } catch (e) {
-      setLookupErr(errMsg(e));
+      // A late save error must not appear on another word or target.
+      setSaveError({key, message: errMsg(e)});
+    } finally {
+      pendingSaves.current.delete(key);
+      setSavingKeys(new Set(pendingSaves.current));
     }
   }
 
+  const saved = useMemo(() => vocabSavedWords(vocabKeys, targetLang), [vocabKeys, targetLang]);
   if (error && !book) return <main className="page"><p className="error">{error}</p><Link to="/">К библиотеке</Link></main>;
   if (!book) return <p className="center-note">Загрузка…</p>;
 
   const tok = sel ? paras[sel.pi]?.tokens[sel.ti] : null;
+  const activeCard = tok && card && lookupMatchesLanguage(card, book.lang, targetLang, tok.s) ? card : null;
+  const selectedLemma = activeCard?.lemma || tok?.l || tok?.s || "";
+  const selectionKey = vocabKey(selectedLemma, targetLang);
   const word = sel && paras[sel.pi] ? wordSelection(paras[sel.pi], sel.pi, sel.ti) : null;
   const phrase = selectedText?.range && paras[selectedText.range.pi]
     ? phraseSelection(paras[selectedText.range.pi], selectedText.range) : null;
@@ -770,10 +789,11 @@ function ReaderBook({ id }: { id: string }) {
           <WordCard
             tok={tok}
             lang={book.lang}
-            card={card && lookupMatchesLanguage(card, book.lang, targetLang, tok.s) ? card : null}
+            card={activeCard}
             targetLang={targetLang}
-            lookupErr={lookupErr}
-            saved={saved.has(tok.l ?? "")}
+            lookupErr={lookupErr || (saveError?.key === selectionKey ? saveError.message : "")}
+            saved={saved.has(selectedLemma)}
+            saving={savingKeys.has(selectionKey)}
             onSave={saveWord}
             onSentence={translateSentence}
             onParagraph={() => translateParagraph(sel.pi)}

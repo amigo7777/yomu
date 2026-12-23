@@ -78,6 +78,12 @@ function makeResult(b, reason=null) {
  const calls={context:[],translate:[],lookup:[],vocab:[],meanings:[],expressions:[]};
  let waitExpression=false,releaseExpression=null;
  let waitLookup=false,releaseLookup=null,badLookup=false;
+ let waitSave=false,releaseSave=null;
+ let nextVocabId=2;
+ const vocabStore=new Map([['ja:山',{id:1,lang:'ja',word:'山',surface:'山',reading:'やま',
+   translation:'mountain',context:'山を見る。',book_id:1,created_at:'2026-12-17',translations:[
+     {target_lang:'ru',translation_lang:null,kind:'legacy',translation:'mountain',source:null,trust:null,
+       surface:'山',reading:'やま',context:'山を見る。',book_id:1,created_at:'2026-12-17'}]}]]);
  let failMeanings=false, waitMeanings=false, releaseMeanings=null;
  let nextReason=null, delayResolve=null, waitNext=false;
  let waitTranslation=false, releaseTranslation=null, badTarget=false;
@@ -100,7 +106,10 @@ function makeResult(b, reason=null) {
   if(path==='/api/books/6/paragraphs')return send([articlePara]);
   if(path==='/api/books/7')return send({...book,id:7,lang:'en',title:'Устойчивые выражения: тест',paragraphs_count:1});
   if(path==='/api/books/7/paragraphs')return send([idiom]);
-  if(path==='/api/vocab/lemmas')return send([]);
+  if(path==='/api/vocab/keys')return send([...vocabStore.values()].filter(v=>v.lang===url.searchParams.get('lang'))
+    .flatMap(v=>v.translations.map(x=>({word:v.word,target_lang:x.target_lang}))));
+  if(path==='/api/vocab'&&req.method()==='GET')return send([...vocabStore.values()]);
+
   if(path==='/api/lookup') {
     const b=req.postDataJSON();calls.lookup.push(b);
     const base={...card,source_lang:b.lang,target_lang:b.target_lang,translation_lang:b.target_lang,
@@ -114,7 +123,29 @@ function makeResult(b, reason=null) {
     return send({...base,translation:b.target_lang==='en'?'hand; arm':'рука',
       supplemental_glosses:[{lang:b.target_lang==='en'?'ru':'en',values:[b.target_lang==='en'?'рука':'hand; arm'],dataset_keys:[]}]})
   }
-  if(path==='/api/vocab'&&req.method()==='POST'){calls.vocab.push(req.postDataJSON());return send({id:1,...req.postDataJSON()})}
+  if(path==='/api/vocab'&&req.method()==='POST'){
+    const b=req.postDataJSON();calls.vocab.push(b);
+    if(waitSave){waitSave=false;await new Promise(r=>releaseSave=r)}
+    const key=b.lang+':'+b.word;
+    const {lang,word,...value}=b;
+    const parent=vocabStore.get(key)||{id:nextVocabId++,lang,word,surface:b.surface,reading:b.reading,
+      translation:null,context:b.context,book_id:b.book_id,created_at:'2026-12-17',translations:[]};
+    parent.translations=parent.translations.filter(x=>x.target_lang!==value.target_lang);
+    parent.translations.push({...value,created_at:'2026-12-17'});
+    if(value.target_lang===(lang==='ru'?'en':'ru'))parent.translation=value.translation;
+    vocabStore.set(key,parent);
+    return send(parent);
+  }
+  if(path.startsWith('/api/vocab/')&&req.method()==='DELETE'){
+    const [, , , id, , target]=path.split('/');
+    const match=[...vocabStore.entries()].find(([,v])=>v.id===Number(id));
+    if(match){const [key,value]=match;
+      if(target){value.translations=value.translations.filter(v=>v.target_lang!==target);
+        if(!value.translations.length)vocabStore.delete(key)}
+      else vocabStore.delete(key);
+    }
+    return route.fulfill({status:204});
+  }
   if(path==='/api/lookup/expressions'){
     const b=req.postDataJSON();calls.expressions.push(b);
     if(b.text===idiom.text&&waitExpression){waitExpression=false;await new Promise(r=>releaseExpression=r)}
@@ -202,6 +233,8 @@ function makeResult(b, reason=null) {
   assert.equal(await page.locator('.context-gloss').innerText(),'Предложенное словарное значение · EN\nhand; arm');
   await page.getByRole('button',{name:'Сохранить в словарь'}).click();await page.getByRole('button',{name:'В словаре'}).waitFor();
   assert.equal(calls.vocab[0].translation,'рука');
+  assert.equal(calls.vocab[0].target_lang,'ru');
+  assert.equal(calls.vocab[0].translation_lang,'ru');
   await btn().click();await waitMark('руку');assert.equal(calls.context.length,1);assert.equal(calls.translate.length,1);
   console.log('PASS explicit click, context match, baseline vocabulary, cache');
   await second.click();await btn().waitFor();assert.equal(await target.count(),0);
@@ -316,7 +349,13 @@ function makeResult(b, reason=null) {
   assert.equal(await russianGloss.innerText(),'рука');
   await supplementalLabel.click();
   await russianGloss.waitFor({state:'hidden'});
-  console.log('PASS language switch, English word card and contextual result, Russian gloss labelled separately');
+  await page.getByRole('button',{name:'Сохранить в словарь'}).click();
+  await page.getByRole('button',{name:'В словаре'}).waitFor();
+  assert.equal(calls.vocab.at(-1).target_lang,'en');
+  assert.equal(calls.vocab.at(-1).translation,'hand; arm');
+  assert.equal(vocabStore.get('ja:手').translations.length,2);
+  assert.equal(vocabStore.get('ja:手').translations.find(v=>v.target_lang==='ru').translation,'рука');
+  console.log('PASS language switch, English word card and contextual result, Russian gloss labelled separately; both values saved');
 
   await page.locator('.para').first().hover();
   await page.locator('.para').first().getByRole('button',{name:'Перевести абзац'}).click();
@@ -520,7 +559,11 @@ function makeResult(b, reason=null) {
     await assertCard('Предложение','Дети читали книгу.');
     assert.equal(calls.translate.at(-1).target_lang,code);
     await page.locator('.meaning .ru[lang='+code+']').getByText({en:'read',ja:'読む',ko:'읽다'}[code],{exact:true}).waitFor();
-    if(code!=='en')assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isDisabled(),true);
+    if(code==='ja'){
+      await page.getByRole('button',{name:'Сохранить в словарь'}).click();
+      await page.getByRole('button',{name:'В словаре'}).waitFor();
+      assert.equal(calls.vocab.at(-1).target_lang,'ja');
+    }else if(code==='ko')assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isEnabled(),true);
     if(code==='en')await btn().waitFor();else assert.equal(await btn().count(),0);
   }
   assert.equal(calls.context.length,contextCount);
@@ -554,7 +597,14 @@ function makeResult(b, reason=null) {
   await page.locator('[data-pi="0"][data-ti="0"]').click();
   await page.getByText('Расёмон',{exact:true}).waitFor();
   assert.equal(await page.getByText(/^имя собственное$/i).count(),1);
-  console.log('PASS Korean name rendering without duplicate label');
+  await language.selectOption('en');
+  await page.getByText('Расёмон',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Сохранить в словарь'}).click();
+  await page.getByRole('button',{name:'В словаре'}).waitFor();
+  assert.equal(calls.vocab.at(-1).target_lang,'en');
+  assert.equal(calls.vocab.at(-1).translation_lang,'ru');
+  assert.equal(calls.vocab.at(-1).kind,'name');
+  console.log('PASS Korean name rendering without duplicate label, saved as Cyrillic reading');
   await page.goto(new URL('/books/6',url).href);
   await page.getByRole('heading',{name:'Артикли'}).waitFor();
   for(const [ti,title] of [[0,'a — неопределённый артикль'],[4,'the — определённый артикль']]){
@@ -631,15 +681,28 @@ function makeResult(b, reason=null) {
   await page.locator('.meaning .ru[lang=ko]').getByText('읽다',{exact:true}).waitFor();
   releaseLookup();await page.waitForTimeout(100);
   assert.equal(await page.locator('.meaning .ru').innerText(),'읽다');
-  assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isEnabled(),true);
+  waitSave=true;releaseSave=null;
+  await page.getByRole('button',{name:'Сохранить в словарь'}).click();
+  await page.getByRole('button',{name:'Сохраняю…'}).waitFor();
+  for(let i=0;i<100&&!releaseSave;i++)await new Promise(r=>setTimeout(r,10));
+  assert.ok(releaseSave);
   badLookup=true;
   await language.selectOption('ja');
   await page.getByText('Сервер вернул карточку без нужной языковой пары.',{exact:true}).waitFor();
   assert.equal(await page.locator('.meaning .ru').count(),0);
   await language.selectOption('en');
   await page.locator('.meaning .ru[lang=en]').getByText('read',{exact:true}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isEnabled(),true);
-  console.log('PASS stale and mismatched word cards rejected; legacy vocabulary protected');
+  await page.getByRole('button',{name:'В словаре'}).waitFor();
+  releaseSave();
+  await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='Сохраняю…'));
+  // Returning to KO after the late save must show the saved target, not EN/JA.
+  await language.selectOption('ko');
+  await page.locator('.meaning .ru[lang=ko]').getByText('읽다',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'В словаре'}).waitFor();
+  assert.equal(vocabStore.get('ru:читать').translations.length,3);
+  assert.equal(calls.vocab.at(-1).target_lang,'ko');
+  console.log('PASS stale and mismatched word cards rejected; pending save isolated by language');
   await page.goto(new URL('/books/6',url).href);
   await page.getByRole('heading',{name:'Артикли'}).waitFor();
   await page.locator('[data-pi="0"][data-ti="0"]').click();
@@ -649,7 +712,81 @@ function makeResult(b, reason=null) {
   assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).count(),0);
   assert.equal(await page.locator('.meaning .ru').count(),0);
   console.log('PASS grammar unchanged when lexical target changes');
+  // The actual vocabulary page groups values, applies both filters, keeps
+  // legacy text explicitly unverified, and removes only the chosen value.
+  await page.goto(new URL('/vocab',url).href);
+  await page.getByRole('heading',{name:'Мой словарь'}).waitFor();
+  const handEntry=page.locator('.vocab-entry').filter({has:page.locator('.vocab-word').getByText('手',{exact:true})});
+  await handEntry.waitFor();
+  assert.equal(await handEntry.locator('.vocab-value').count(),2);
+  await page.getByText('Старая запись · язык значения не подтверждён',{exact:true}).waitFor();
+  const sourceTabs=page.getByRole('tablist',{name:'Язык оригинала'});
+  const targetFilter=page.getByLabel('Язык перевода');
+  const targetOptions=()=>targetFilter.locator('option').evaluateAll(options=>options.map(o=>o.value));
+  assert.deepEqual(await targetOptions(),['all','ru','en','ja','ko']);
+  await targetFilter.selectOption('ko');
+  await sourceTabs.getByRole('tab',{name:'Русский',exact:true}).click();
+  assert.deepEqual(await targetOptions(),['all','en','ja','ko']);
+  assert.equal(await targetFilter.inputValue(),'ko');
+  await sourceTabs.getByRole('tab',{name:'Английский'}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','ja']);
+  assert.equal(await targetFilter.inputValue(),'all');
+  await targetFilter.selectOption('ru');
+  await sourceTabs.getByRole('tab',{name:'Корейский'}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','en']);
+  assert.equal(await targetFilter.inputValue(),'ru');
+  await sourceTabs.getByRole('tab',{name:'Японский'}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','en']);
+  assert.equal(await targetFilter.inputValue(),'ru');
+  await sourceTabs.getByRole('tab',{name:'Все',exact:true}).click();
+  assert.deepEqual(await targetOptions(),['all','ru','en','ja','ko']);
+  assert.equal(await targetFilter.inputValue(),'ru');
+  console.log('PASS source and target filter labels, supported pairs, compatible selection and automatic reset');
+  await page.getByRole('tab',{name:'Японский'}).click();
+  await targetFilter.selectOption('en');
+  await handEntry.getByText('hand; arm',{exact:true}).waitFor();
+  assert.equal(await page.locator('.vocab-entry').count(),1);
+  assert.equal(await handEntry.locator('.vocab-value').count(),1);
+  assert.equal(await handEntry.locator('.vocab-translation').getAttribute('lang'),'en');
+  await page.getByLabel('Поиск по словарю').fill('нет такого слова');
+  await page.getByText('По выбранным условиям ничего не найдено.',{exact:true}).waitFor();
+  await page.getByLabel('Поиск по словарю').fill('hand');
+  await handEntry.waitFor();
+  await handEntry.getByRole('button',{name:'Убрать значение · Английский'}).click();
+  await page.getByText('По выбранным условиям ничего не найдено.',{exact:true}).waitFor();
+  await page.getByLabel('Поиск по словарю').fill('');
+  await targetFilter.selectOption('ru');
+  await handEntry.getByText('рука',{exact:true}).waitFor();
+  assert.equal(await handEntry.locator('.vocab-value').count(),1);
+  assert.equal(vocabStore.get('ja:手').translations.length,1);
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('PASS grouped personal dictionary, target and source filters, search, legacy label, individual removal and mobile layout');
+  await page.getByRole('tab',{name:'Русский',exact:true}).click();
+  assert.equal(await targetFilter.inputValue(),'all');
+  const readEntry=page.locator('.vocab-entry').filter({has:page.locator('.vocab-word').getByText('читать',{exact:true})});
+  await readEntry.waitFor();
+  assert.equal(await readEntry.locator('.vocab-value').count(),3);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await readEntry.getByRole('button',{name:'Удалить слово читать'}).click();
+  assert.equal(await readEntry.locator('.vocab-value').count(),3);
+  page.once('dialog',dialog=>dialog.accept());
+  await readEntry.getByRole('button',{name:'Удалить слово читать'}).click();
+  await readEntry.waitFor({state:'detached'});
+  assert.equal(vocabStore.has('ru:читать'),false);
+  assert.equal(vocabStore.has('ja:手'),true);
+  console.log('PASS whole-word deletion requires confirmation and leaves other words intact');
+
+  await page.setViewportSize({width:1280,height:850});
+  await page.goto(new URL('/books/1',url).href);
+  await page.getByRole('heading',{name:'Проверка контекстного Reader'}).waitFor();
+  await first.click();
+  await page.getByRole('button',{name:'В словаре'}).waitFor();
+  await language.selectOption('en');
+  await page.locator('.meaning .ru[lang=en]').getByText('hand; arm',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Сохранить в словарь'}).isEnabled(),true);
+  console.log('PASS reload restores saved-state per language; removed English value is saveable again');
   assert.deepEqual(errors,[]);
-  console.log('ALL 29 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
+  console.log('ALL 33 BROWSER SCENARIOS PASS',JSON.stringify({requests:{context:calls.context.length,translate:calls.translate.length,lookup:calls.lookup.length,expressions:calls.expressions.length}}));
  } finally {await browser?.close(); await server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

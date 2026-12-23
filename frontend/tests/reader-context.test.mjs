@@ -13,7 +13,7 @@ const {
   cpLength, cpSlice, validRange, tokenRanges, wordSelection, phraseSelection, rangeRequest,
   sentenceRequest, relativeSelection, makeContextInput, reuseTranslation,
   responseMatchesInput, suggestedMatch, splitHighlight, translationMatchesLanguage, ContextCache, displayGloss,
-  expressionInput, validatedExpressions, expressionsForResponse, lookupMatchesLanguage, canSaveLookup,
+  expressionInput, validatedExpressions, expressionsForResponse, lookupMatchesLanguage, canSaveLookup, makeVocabSave, vocabKey, vocabSavedWords,
 } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("expression range reuses exact sentence and selected occurrence", () => {
@@ -343,12 +343,42 @@ test("dictionary cards require exact source, target, surface and actual value la
   assert.equal(lookupMatchesLanguage(card,"ru","ja","книга"), false);
   assert.equal(lookupMatchesLanguage({...card,translation_lang:"en"},"ru","ja","книгу"), false);
   assert.equal(lookupMatchesLanguage({...card,translation:null,translation_lang:null},"ru","ja","книгу"), true);
-  assert.equal(canSaveLookup(card,"ru","ja","книгу"), false);
+  assert.equal(canSaveLookup(card,"ru","ja","книгу"), true);
   assert.equal(canSaveLookup({...card,target_lang:"en",translation:"book",translation_lang:"en"},"ru","en","книгу"), true);
   const name = {kind:"name",source_lang:"ko",target_lang:"en",title:"라쇼몬",translation:"Расёмон",translation_lang:"ru"};
   assert.equal(lookupMatchesLanguage(name,"ko","en","라쇼몬"), true);
-  assert.equal(canSaveLookup(name,"ko","en","라쇼몬"), false);
+  assert.equal(canSaveLookup(name,"ko","en","라쇼몬"), true);
   const grammar = {kind:"grammar",source_lang:"en",target_lang:"ru",title:"The",translation:null,translation_lang:null};
   assert.equal(lookupMatchesLanguage(grammar,"en","ru","The"), true);
   assert.equal(canSaveLookup(grammar,"en","ru","The"), false);
+});
+
+test("saving uses only the current declared word value and its actual language", () => {
+  const token={s:"книгу",l:"книга",t:"w"};
+  const card={kind:"word",source_lang:"ru",target_lang:"ja",title:token.s,lemma:token.l,
+    translation:"本",translation_lang:"ja",source:"dictionary",trust:"dictionary",
+    supplemental_glosses:[{lang:"en",values:["book"]}]};
+  const save=makeVocabSave(card,"ru","ja",token,"Я читаю книгу.",7);
+  assert.deepEqual(save,{lang:"ru",target_lang:"ja",word:"книга",surface:"книгу",reading:null,
+    translation:"本",translation_lang:"ja",kind:"word",source:"dictionary",trust:"dictionary",
+    context:"Я читаю книгу.",book_id:7});
+  assert.equal(makeVocabSave(card,"ru","en",token,"",7),null);
+  assert.equal(makeVocabSave({...card,translation_lang:"en"},"ru","ja",token,"",7),null);
+  assert.equal(makeVocabSave({...card,translation:null,translation_lang:null},"ru","ja",token,"",7).translation,null);
+  const name={...card,kind:"name",source_lang:"ko",target_lang:"en",title:"라쇼몬",lemma:"라쇼몬",
+    translation:"Расёмон",translation_lang:"ru"};
+  const nameSave=makeVocabSave(name,"ko","en",{s:"라쇼몬",t:"w"},"",7);
+  assert.equal(nameSave.target_lang,"en");
+  assert.equal(nameSave.translation_lang,"ru");
+  assert.equal(nameSave.kind,"name");
+  const grammar={...card,kind:"grammar",translation:null,translation_lang:null};
+  assert.equal(makeVocabSave(grammar,"ru","ja",token,"",7),null);
+});
+
+test("saved state is isolated per target language and exact lemma", () => {
+  const keys=[{word:"手",target_lang:"ru"},{word:"本",target_lang:"en"},{word:"手",target_lang:"en"}];
+  assert.deepEqual([...vocabSavedWords(keys,"ru")],["手"]);
+  assert.deepEqual([...vocabSavedWords(keys,"en")],["本","手"]);
+  assert.equal(vocabSavedWords(keys,"ja").size,0);
+  assert.notEqual(vocabKey("手","ru"),vocabKey("手","en"));
 });

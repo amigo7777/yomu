@@ -200,16 +200,34 @@ export type LookupCard = {
   kanji: KanjiView[];
   notice: string | null;
 };
+export type VocabTranslation = {
+  target_lang: TargetLang;
+  translation_lang: TargetLang | null;
+  kind: "word" | "name" | "legacy";
+  translation: string | null;
+  source: string | null;
+  trust: LookupCard["trust"] | null;
+  surface: string;
+  reading: string | null;
+  context: string | null;
+  book_id: number | null;
+  created_at: string;
+};
 export type VocabItem = {
   id: number;
   lang: Lang;
   word: string;
   surface: string;
   reading: string | null;
-  translation: string | null;
+  translation: string | null; // Legacy default-target projection only
   context: string | null;
   book_id: number | null;
   created_at: string;
+  translations: VocabTranslation[];
+};
+export type VocabKey = { word: string; target_lang: TargetLang };
+export type VocabSave = Omit<VocabTranslation, "created_at" | "kind"> & {
+  lang: Lang; word: string; kind: "word" | "name";
 };
 
 export class ApiError extends Error {
@@ -298,10 +316,13 @@ export const api = {
     request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
 
   vocab: (lang?: Lang) => request<VocabItem[]>("/vocab" + (lang ? `?lang=${lang}` : "")),
-  vocabLemmas: (lang: Lang) => request<string[]>(`/vocab/lemmas?lang=${lang}`),
-  addVocab: (item: Omit<VocabItem, "id" | "created_at">) =>
+  vocabKeys: (lang: Lang, signal?: AbortSignal) =>
+    request<VocabKey[]>(`/vocab/keys?lang=${lang}`, { signal }),
+  addVocab: (item: VocabSave) =>
     request<VocabItem>("/vocab", { method: "POST", ...json(item) }),
   removeVocab: (id: number) => request<void>(`/vocab/${id}`, { method: "DELETE" }),
+  removeVocabTranslation: (id: number, target: TargetLang) =>
+    request<void>(`/vocab/${id}/translations/${target}`, { method: "DELETE" }),
 };
 
 export const LANG_NAME: Record<Lang, string> = { ja: "Японский", ko: "Корейский", en: "Английский", ru: "Русский" };
