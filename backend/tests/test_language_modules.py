@@ -17,7 +17,7 @@ from app.nlp.languages import LANGUAGE_MODULES, SourceLanguage
 from app.nlp.wsd.context import build_context, word_occurrences
 from app.providers.cache_key import translation_cache_key
 from app.providers.context_input import contextual_spans, japanese_spans
-from app.providers.languages import MADLAD_TARGET_CODES, NLLB_SOURCE_CODES, NLLB_TARGET_CODES, TargetLanguage, validate_pair
+from app.providers.languages import MADLAD_TARGET_CODES, TargetLanguage, validate_pair
 from app.providers.result import SourceSpan, assemble, legacy_spans
 from app.routers import translate as route
 from app.schemas import TranslateIn
@@ -29,11 +29,9 @@ class LanguageModuleTests(unittest.TestCase):
         self.assertEqual(nlp.SUPPORTED, ("ja", "ko", "en", "ru"))
         self.assertEqual(set(get_args(SourceLanguage)), set(nlp.SUPPORTED))
         self.assertEqual(set(get_args(SourceLang)), set(nlp.SUPPORTED))
-        self.assertEqual(set(NLLB_SOURCE_CODES), set(nlp.SUPPORTED))
         self.assertEqual(set(get_args(TargetLang)), {"ru", "en"})
         self.assertEqual(set(get_args(TargetLanguage)), {"ru", "en", "ja", "ko"})
-        self.assertEqual(set(NLLB_TARGET_CODES), {"ru", "en", "ja", "ko"})
-        self.assertEqual(set(MADLAD_TARGET_CODES), set(NLLB_TARGET_CODES))
+        self.assertEqual(set(MADLAD_TARGET_CODES), {"ru", "en", "ja", "ko"})
         self.assertEqual(SUPPORTED_ALIGNMENT_PAIRS, {("ja", "ru"), ("ja", "en")})
         for lang, module in LANGUAGE_MODULES.items():
             self.assertEqual(module.code, lang)
@@ -58,7 +56,7 @@ class LanguageModuleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             nlp.segment_sentences("text", "fr")
         # A provider code alone must not enable an unsupported book language.
-        with patch.dict(NLLB_SOURCE_CODES, {"fr": "fra_Latn"}), self.assertRaises(ValueError):
+        with patch.dict(MADLAD_TARGET_CODES, {"fr": "fr"}), self.assertRaises(ValueError):
             validate_pair("fr", "ru")
 
     def test_registry_import_does_not_initialize_heavy_analyzers(self):

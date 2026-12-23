@@ -25,7 +25,7 @@ class Encoder:
 
 
 def result(source, target, lang="en", source_lang="ja"):
-    return assemble(source, source_lang, lang, "nllb", "fixture",
+    return assemble(source, source_lang, lang, "madlad", "fixture",
                     [(SourceSpan(source, 0, len(source)), target)])
 
 
@@ -103,17 +103,16 @@ class EnglishAlignmentApiTests(unittest.TestCase):
     def setUp(self):
         self.db = MemoryDB()
         self.translator = Mock()
-        self.translator.name = "nllb"
+        self.translator.name = "madlad"
         self.translator.translate_detailed.side_effect = lambda text, lang, *, target_lang="ru": result(
             text, "Cat." if target_lang == "en" else "Кот.", target_lang, lang)
         self.translator.translate.return_value = "Кот."
         self.provider = Mock()
         self.provider.encode.side_effect = lambda texts: [(1, 0, 0) for _ in texts]
-        for p in (patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb",
+        for p in (patch.multiple(settings, translation_provider="madlad", translation_fallback="",
                                  translation_alignment_enabled=True, translation_alignment_max_chars=1000),
                   patch.multiple(service, _provider=None, _aligner=None),
                   patch.object(route, "get_translator", return_value=self.translator),
-                  patch.object(route, "get_explainer", return_value=None),
                   patch.object(route.nlp, "analyze", return_value=[]),
                   patch.object(route.grammar, "describe", return_value=[]),
                   patch.object(route, "word_levels", return_value={})):
@@ -146,7 +145,6 @@ class EnglishAlignmentApiTests(unittest.TestCase):
         self.assertEqual(en["alignment"]["target_lang"], "en")
         self.assertEqual(en["alignment"]["offset_encoding"], "unicode_codepoint")
         self.assertEqual(en["alignment"]["units"][0]["alignment_type"], "1:1")
-        route.get_explainer.assert_not_called()
         aligner = service._aligner
         ru = self.request(target="ru")
         self.assertEqual(ru["translation"], "Кот.")
@@ -154,7 +152,7 @@ class EnglishAlignmentApiTests(unittest.TestCase):
         self.assertIs(service._aligner, aligner)
         self.factory.assert_called_once()
         self.translator.translate_detailed.assert_any_call("猫。", "ja", target_lang="en")
-        self.translator.translate_detailed.assert_any_call("猫。", "ja")
+        self.translator.translate_detailed.assert_any_call("猫。", "ja", target_lang="ru")
         self.assertEqual(self.request(), en)
         self.assertEqual(self.translator.translate_detailed.call_count, 2)
         old_ru_key = translation_cache_key("猫。", "ja", False, "ru") + ":ja-nlp-v2:grammar-v1:alignment-v1:" + settings.translation_alignment_model

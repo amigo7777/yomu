@@ -9,12 +9,14 @@ from .config import settings
 from .db import Base, SessionLocal, engine
 from .routers import auth, books, context_lookup, dictionary, expressions, reprocess, translate, vocab
 from .storage import ensure_bucket
+from .providers import validate_translation_configuration
 
 logging.basicConfig(level=logging.INFO)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    validate_translation_configuration()
     Base.metadata.create_all(engine)  # для прототипа; позже — миграции Alembic
     from .vocab_store import backfill_legacy_vocab
 

@@ -1,13 +1,12 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.config import settings
 from app.providers import FallbackTranslator
 from app.providers.cache_key import translation_cache_key
 from app.providers.context_input import japanese_spans
 from app.providers.madlad import MadladTranslator
-from app.providers.nllb import NllbTranslator
 from app.providers.result import SourceSpan, assemble, legacy_spans
 
 
@@ -44,17 +43,19 @@ class TranslationResultTests(unittest.TestCase):
             run.assert_called_once_with("猫。犬。", contextual=True, target_lang="ru")
             self.assertEqual(model.translate("猫。犬。", "ja"), detailed.translation)
 
-    def test_nllb_legacy_equivalence(self):
-        model = NllbTranslator()
-        with patch.object(model, "_load"), patch.object(model, "_run", side_effect=lambda s, *a, **kw: s):
+    def test_madlad_korean_legacy_equivalence(self):
+        model = MadladTranslator()
+        with patch.object(model, "_load"), patch.object(model, "_sentence", side_effect=lambda s, *a, **kw: s):
             detailed = model.translate_detailed("고양이. 개.", "ko")
             self.assertEqual(model.translate("고양이. 개.", "ko"), detailed.translation)
             self.assertEqual(len(detailed.groups), 2)
 
     def test_fallback_provenance(self):
-        primary, fallback = MadladTranslator(), NllbTranslator()
-        expected = assemble("猫。", "ja", "ru", "nllb", "model", [(SourceSpan("猫。", 0, 2), "Кот.")])
-        with patch.object(primary, "translate_detailed", side_effect=RuntimeError), patch.object(fallback, "translate_detailed", return_value=expected):
+        primary, fallback = MadladTranslator(), Mock(name="future")
+        fallback.name = "future-local"
+        expected = assemble("猫。", "ja", "ru", "future-local", "model", [(SourceSpan("猫。", 0, 2), "Кот.")])
+        with patch("app.providers.languages.LOCAL_PROVIDERS", frozenset({"madlad", "future-local"})), \
+                patch.object(primary, "translate_detailed", side_effect=RuntimeError), patch.object(fallback, "translate_detailed", return_value=expected):
             self.assertEqual(FallbackTranslator(primary, fallback).translate_detailed("猫。", "ja"), expected)
 
     def test_cache_configuration(self):

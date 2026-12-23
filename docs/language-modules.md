@@ -44,7 +44,7 @@ Reader / API / worker
          |
          +-- SourceFeatures --> analyze, grammar, cache suffix, book import
          |
-         +-- contextual_translation --> MADLAD / NLLB
+         +-- contextual_translation --> MADLAD
                                        + ContextGroupBuilder(segmenter)
 ```
 
@@ -71,11 +71,11 @@ Reader / API / worker
 - `SourceLanguage` остаётся явным Literal ja/ko для OpenAPI;
   `nlp.SUPPORTED` получается из исходных модулей. Наличие сегментатора
   не даёт разрешения обрабатывать книги на этом языке. Таблицы кодов
-  MADLAD/NLLB, ограничения API-пар и alignment остаются отдельными.
+  MADLAD, ограничения API-пар и alignment остаются отдельными.
 
 ## Гарантии и границы
 
-Бизнес-логика MADLAD/NLLB, токен-бюджеты, обработка long/empty spans,
+Бизнес-логика MADLAD, токен-бюджеты, обработка long/empty spans,
 пороги LaBSE/WSD, алгоритмы UniDic/Kiwi, ключи кэша, API и Reader
 для доступных языков не меняются. Переключатель языка из PR25 сохранён.
 Не добавляются библиотеки, модели, параметры .env и миграции БД.

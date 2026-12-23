@@ -17,7 +17,7 @@ the translation or its existing cache.
 3. Compatible target-language dictionary/enrichment glosses, displayed as
    alternatives rather than a selected contextual sense.
 4. Unknown lexical lemmas can receive an **automatic isolated-word gloss**
-   from the configured local MADLAD or NLLB translator. No Claude calls.
+   from the configured local MADLAD translator. No external model calls.
    The new batch method uses a padded input array, proper target codes
    and a bounded generation length. At most eight words per generation,
    deduplicated and cached by source, target, lemma and model identity.

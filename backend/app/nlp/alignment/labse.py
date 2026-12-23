@@ -25,7 +25,7 @@ class LabseEmbeddingProvider:
             try:
                 from sentence_transformers import SentenceTransformer
             except ImportError as exc:
-                raise RuntimeError("Install requirements-nllb.txt for LaBSE") from exc
+                raise RuntimeError("Install requirements-ml.txt for LaBSE") from exc
             self._model = SentenceTransformer(
                 self.model_name, device=self.device,
                 local_files_only=self.local_files_only, trust_remote_code=False)

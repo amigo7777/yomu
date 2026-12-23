@@ -112,7 +112,7 @@ Swagger: http://localhost:8000/docs → Authorize → POST /api/translate.
 alignment.target_lang=en, offset_encoding=unicode_codepoint, source_segments,
 target_segments и units. Для простого примера ожидаем 1:1, 1:1, если
 перевод сохранил оба предложения. Не ожидать заранее фиксированную строку:
-MADLAD/NLLB могут менять формулировку или объединять предложения.
+MADLAD может менять формулировку или объединять предложения.
 
 Повторить запрос с target_lang=ru, затем снова en; результаты должны
 соответствовать своим языкам. Проверить ko → en: перевод остаётся английским,

@@ -14,7 +14,6 @@ from app.config import settings
 from app.providers import FallbackTranslator
 from app.providers.cache_key import translation_cache_key
 from app.providers.madlad import MadladTranslator
-from app.providers.nllb import NllbTranslator
 from app.providers.result import SourceSpan, assemble
 from app.routers import translate as route
 from app.schemas import TranslateIn
@@ -99,26 +98,8 @@ class ProviderLanguageTests(unittest.TestCase):
         self.assertEqual(ru.target_lang, "ru")
         self.assertTrue(all(c[0].startswith("<2ru> ") for c in model._tok.calls))
 
-    def test_nllb_explicit_source_and_target_for_each_request(self):
-        model = self.model(NllbTranslator)
-        for text, src, tgt, expected_source, expected_id in (
-            ("猫。犬。", "ja", "en", "jpn_Jpan", 200),
-            ("고양이.", "ko", "en", "kor_Hang", 200),
-            ("猫。犬。", "ja", "ru", "jpn_Jpan", 100),
-            ("고양이.", "ko", "ru", "kor_Hang", 100),
-        ):
-            with self.subTest(source=src, target=tgt):
-                model._tok.calls.clear()
-                result = model.translate_detailed(text, src, target_lang=tgt)
-                self.assertEqual((result.source_lang, result.target_lang), (src, tgt))
-                self.assertTrue(all(c[1] == expected_source for c in model._tok.calls))
-                self.assertEqual(model._model.generate.call_args.kwargs["forced_bos_token_id"], expected_id)
-                self.assertEqual(model._tok.target_codes[-1], "eng_Latn" if tgt == "en" else "rus_Cyrl")
-        model.translate_word("猫", "ja")
-        self.assertEqual(model._model.generate.call_args.kwargs["forced_bos_token_id"], 100)
-
     def test_english_legacy_groups_offsets_without_context(self):
-        for cls in (MadladTranslator, NllbTranslator):
+        for cls in (MadladTranslator,):
             with self.subTest(provider=cls.name), patch.object(settings, "translation_context_enabled", False):
                 model = self.model(cls)
                 result = model.translate_detailed("猫。 犬。", "ja", target_lang="en")
@@ -137,7 +118,7 @@ class ProviderLanguageTests(unittest.TestCase):
         self.assertTrue(model._tok.calls[-1][0].startswith("<2ru> "))
 
     def test_english_source_model_codes_and_default_word_target(self):
-        for cls in (MadladTranslator, NllbTranslator):
+        for cls in (MadladTranslator,):
             model = self.model(cls)
             for target, code, target_id in (("ru", "rus_Cyrl", 100), ("ja", "jpn_Jpan", 300)):
                 with self.subTest(provider=cls.name, target=target):
@@ -145,17 +126,9 @@ class ProviderLanguageTests(unittest.TestCase):
                     result = model.translate_detailed("Dr. Smith arrived. He left.", "en", target_lang=target)
                     self.assertEqual((result.source_lang, result.target_lang), ("en", target))
                     self.assertEqual([g.source_text for g in result.groups], ["Dr. Smith arrived.", "He left."])
-                    if cls is NllbTranslator:
-                        self.assertTrue(all(c[1] == "eng_Latn" for c in model._tok.calls))
-                        self.assertEqual(model._tok.target_codes[-1], code)
-                        self.assertEqual(model._model.generate.call_args.kwargs["forced_bos_token_id"], target_id)
-                    else:
-                        self.assertTrue(all(c[0].startswith(f"<2{target}> ") for c in model._tok.calls))
+                    self.assertTrue(all(c[0].startswith(f"<2{target}> ") for c in model._tok.calls))
             model.translate_word("book", "en")
-            if cls is NllbTranslator:
-                self.assertEqual(model._tok.target_codes[-1], "rus_Cyrl")
-            else:
-                self.assertTrue(model._tok.calls[-1][0].startswith("<2ru> "))
+            self.assertTrue(model._tok.calls[-1][0].startswith("<2ru> "))
 
     def test_madlad_oom_retry_preserves_english(self):
         model = self.model(MadladTranslator)
@@ -173,27 +146,19 @@ class ProviderLanguageTests(unittest.TestCase):
             self.assertTrue(run.call_args_list[1].kwargs["strict"])
 
     def test_russian_source_local_model_codes_and_word_target(self):
-        for cls in (MadladTranslator, NllbTranslator):
+        for cls in (MadladTranslator,):
             model = self.model(cls)
             for target, code, target_id in (("en", "eng_Latn", 200), ("ja", "jpn_Jpan", 300), ("ko", "kor_Hang", 400)):
                 with self.subTest(provider=cls.name, target=target):
                     model._tok.calls.clear()
                     result = model.translate_detailed("Кошка спит. Собака бежит.", "ru", target_lang=target)
                     self.assertEqual((result.source_lang, result.target_lang), ("ru", target))
-                    if cls is NllbTranslator:
-                        self.assertTrue(all(c[1] == "rus_Cyrl" for c in model._tok.calls))
-                        self.assertEqual(model._tok.target_codes[-1], code)
-                        self.assertEqual(model._model.generate.call_args.kwargs["forced_bos_token_id"], target_id)
-                    else:
-                        self.assertTrue(all(c[0].startswith(f"<2{target}> ") for c in model._tok.calls))
+                    self.assertTrue(all(c[0].startswith(f"<2{target}> ") for c in model._tok.calls))
             model.translate_word("кошка", "ru", None)
-            if cls is NllbTranslator:
-                self.assertEqual(model._tok.target_codes[-1], "eng_Latn")
-            else:
-                self.assertTrue(model._tok.calls[-1][0].startswith("<2en> "))
+            self.assertTrue(model._tok.calls[-1][0].startswith("<2en> "))
 
     def test_unsupported_pairs_fail_before_loading_model(self):
-        for cls in (MadladTranslator, NllbTranslator):
+        for cls in (MadladTranslator,):
             model = cls()
             with patch.object(model, "_load") as load:
                 for source, target in (("en", "en"), ("ko", "ja"), ("ja", "fr"), ("ru", "ru"), ("ja", "ja"), ("ja", "ko"), ("en", "ko")):
@@ -203,10 +168,12 @@ class ProviderLanguageTests(unittest.TestCase):
                 load.assert_not_called()
 
     def test_fallback_keeps_pair_and_real_provenance(self):
-        result = assemble("猫。", "ja", "en", "nllb", "test",
+        result = assemble("猫。", "ja", "en", "future-local", "test",
                           [(SourceSpan("猫。", 0, 2), "Cat.")])
-        primary, fallback = MadladTranslator(), NllbTranslator()
-        with patch.object(primary, "translate_detailed", side_effect=RuntimeError) as first, \
+        primary, fallback = MadladTranslator(), Mock()
+        fallback.name = "future-local"
+        with patch("app.providers.languages.LOCAL_PROVIDERS", frozenset({"madlad", "future-local"})), \
+                patch.object(primary, "translate_detailed", side_effect=RuntimeError) as first, \
                 patch.object(fallback, "translate_detailed", return_value=result) as second:
             self.assertEqual(FallbackTranslator(primary, fallback).translate_detailed(
                 "猫。", "ja", target_lang="en"), result)
@@ -245,10 +212,9 @@ class TranslationLanguageApiTests(unittest.TestCase):
         self.translator.name = "madlad"
         self.translator.translate.return_value = "Кот."
         self.translator.translate_detailed.side_effect = lambda text, lang, *, target_lang: assemble(
-            text, lang, target_lang, "nllb", "test", [(SourceSpan(text, 0, len(text)), "Cat.")])
+            text, lang, target_lang, "madlad", "test", [(SourceSpan(text, 0, len(text)), "Cat." if target_lang == "en" else "Кот.")])
         for obj, attr, result in (
             (route, "get_translator", self.translator),
-            (route, "get_explainer", None),
             (route, "alignment_requested", False),
             (route.nlp, "analyze", []),
             (route.grammar, "describe", []),
@@ -258,11 +224,9 @@ class TranslationLanguageApiTests(unittest.TestCase):
             p = patch.object(obj, attr, return_value=result)
             mock = p.start()
             self.addCleanup(p.stop)
-            if attr == "get_explainer":
-                self.explainer = mock
             if attr == "alignment_requested":
                 self.align_requested = mock
-        p = patch.multiple(settings, translation_provider="madlad", translation_fallback="nllb")
+        p = patch.multiple(settings, translation_provider="madlad", translation_fallback="")
         p.start()
         self.addCleanup(p.stop)
 
@@ -279,13 +243,12 @@ class TranslationLanguageApiTests(unittest.TestCase):
     def test_english_legacy_explain_flag_never_calls_claude_with_alignment_disabled(self):
         value = self.request(target_lang="en", explain=True)
         self.assertEqual(value["translation"], "Cat.")
-        self.assertEqual((value["source_lang"], value["target_lang"], value["source"]), ("ja", "en", "nllb"))
+        self.assertEqual((value["source_lang"], value["target_lang"], value["source"]), ("ja", "en", "madlad"))
         self.assertFalse(value["explained"])
         self.assertIn("grammar_patterns", value)
         self.assertIsNone(value["alignment"])
         self.translator.translate_detailed.assert_called_once_with("猫。", "ja", target_lang="en")
         self.translator.translate.assert_not_called()
-        self.explainer.assert_not_called()
         self.align_requested.assert_called_once_with("ja", "猫。", "en")
         route.try_alignment.assert_not_called()
 
@@ -295,8 +258,9 @@ class TranslationLanguageApiTests(unittest.TestCase):
         self.assertEqual((ru["translation"], en["translation"]), ("Кот.", "Cat."))
         self.assertEqual(self.request(target_lang="ru"), ru)
         self.assertEqual(self.request(target_lang="en", explain=True), en)
-        self.translator.translate.assert_called_once_with("猫。", "ja")
-        self.assertEqual(self.translator.translate_detailed.call_count, 1)
+        self.translator.translate.assert_not_called()
+        self.translator.translate_detailed.assert_any_call("猫。", "ja", target_lang="ru")
+        self.assertEqual(self.translator.translate_detailed.call_count, 2)
         self.assertEqual(len(self.db.rows), 2)
         old_key = translation_cache_key("猫。", "ja", False) + ":ja-nlp-v2:grammar-v1"
         self.assertIn(hashlib.sha256(old_key.encode()).hexdigest(), self.db.rows)
@@ -306,7 +270,7 @@ class TranslationLanguageApiTests(unittest.TestCase):
 
     def test_wrong_result_pair_not_cached(self):
         self.translator.translate_detailed.side_effect = None
-        self.translator.translate_detailed.return_value = assemble("猫。", "ja", "ru", "nllb", "test",
+        self.translator.translate_detailed.return_value = assemble("猫。", "ja", "ru", "madlad", "test",
             [(SourceSpan("猫。", 0, 2), "Кот.")])
         with self.assertRaises(HTTPException) as exc:
             self.request(target_lang="en")
@@ -320,7 +284,6 @@ class TranslationLanguageApiTests(unittest.TestCase):
                 with self.assertRaises(HTTPException) as exc:
                     self.request(target_lang="en", explain=True)
                 self.assertEqual(exc.exception.status_code, 503)
-        self.explainer.assert_not_called()
         route.get_translator.assert_not_called()
 
     def test_http_request_validation_and_english_response(self):
