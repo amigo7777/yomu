@@ -1,0 +1,2 @@
+# Optional offline benchmark only; not installed by production Dockerfile.
+sacrebleu==2.5.1
