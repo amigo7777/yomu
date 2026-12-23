@@ -1,0 +1,801 @@
+{
+  "schema_version": 1,
+  "corpus_version": "0.1.0",
+  "corpus_id": "yomu-literary-diagnostic",
+  "source_origin": "original_ai_authored_for_yomu",
+  "reference_status": "draft_unreviewed",
+  "documents": [
+    {
+      "id": "ja-01",
+      "split": "dev",
+      "source_lang": "ja",
+      "tags": [
+        "description",
+        "figurative",
+        "tense_aspect"
+      ],
+      "review_note": "Keep the fading light and the personification of the wind.",
+      "source_paragraphs": [
+        "夕暮れの港には、まだ魚の匂いが残っていた。風が古い看板を揺らし、最後の光が海の上でほどけていった。"
+      ],
+      "references": {
+        "ru": [
+          "В сумеречном порту всё ещё пахло рыбой. Ветер раскачивал старую вывеску, и последние лучи света таяли над морем."
+        ],
+        "en": [
+          "The harbor still smelled of fish at dusk. The wind rocked an old sign, and the last of the light dissolved over the sea."
+        ]
+      }
+    },
+    {
+      "id": "ja-02",
+      "split": "dev",
+      "source_lang": "ja",
+      "tags": [
+        "dialogue",
+        "ellipsis",
+        "register",
+        "punctuation"
+      ],
+      "review_note": "The short reply implies she will wait, not that she already did.",
+      "source_paragraphs": [
+        "「先に帰っていいよ」と兄が言った。",
+        "「ううん、待ってる。」妹の美咲はそう答えて、冷めたお茶を一口飲んだ。"
+      ],
+      "references": {
+        "ru": [
+          "— Можешь идти домой без меня, — сказал старший брат.",
+          "— Нет, я подожду. — Мисаки, его младшая сестра, ответила и отпила остывшего чая."
+        ],
+        "en": [
+          "“You can go home ahead of me,” her older brother said.",
+          "“No, I’ll wait.” His younger sister Misaki answered and took a sip of her cold tea."
+        ]
+      }
+    },
+    {
+      "id": "ja-03",
+      "split": "dev",
+      "source_lang": "ja",
+      "tags": [
+        "polysemy",
+        "idiom",
+        "negation"
+      ],
+      "review_note": "顔が広い means having many acquaintances, not a wide face; retain the contrast.",
+      "source_paragraphs": [
+        "村の古本屋の主人は顔が広い。だが、なくなった手紙の行方だけは誰も知らなかった。"
+      ],
+      "references": {
+        "ru": [
+          "У хозяина деревенской букинистической лавки было много знакомых. Но куда пропало письмо, не знал никто."
+        ],
+        "en": [
+          "The owner of the village’s secondhand bookshop knew almost everyone. Yet no one knew what had become of the missing letter."
+        ]
+      }
+    },
+    {
+      "id": "ja-04",
+      "split": "test",
+      "source_lang": "ja",
+      "tags": [
+        "named_entities",
+        "numerical_detail",
+        "temporal"
+      ],
+      "review_note": "Keep date/time, persons, and who returns the key.",
+      "source_paragraphs": [
+        "六月十二日の朝、青年の真琴は七時十五分の列車で金沢に着いた。預かっていた鍵を佐伯さんに返すためだった。"
+      ],
+      "references": {
+        "ru": [
+          "Утром 12 июня молодой Макото прибыл в Канадзаву на поезде в семь пятнадцать. Он приехал, чтобы вернуть Саэки ключ, который ему доверили."
+        ],
+        "en": [
+          "On the morning of June 12, young Makoto arrived in Kanazawa on the 7:15 train. The purpose of the trip was to return the key that Saeki had entrusted to Makoto."
+        ]
+      }
+    },
+    {
+      "id": "ja-05",
+      "split": "test",
+      "source_lang": "ja",
+      "tags": [
+        "paragraph_context",
+        "reference",
+        "ellipsis",
+        "tense_aspect"
+      ],
+      "review_note": "The unspoken subject in the second paragraph is the woman; the letter belongs to her son.",
+      "source_paragraphs": [
+        "息子からの手紙を、母は何度も読み返していた。窓の外では初雪が降り始めていた。",
+        "返事を書こうと机に向かったが、最初の一行がどうしても浮かばなかった。封筒だけが白いまま残った。"
+      ],
+      "references": {
+        "ru": [
+          "Мать снова и снова перечитывала письмо от сына. За окном начинал падать первый снег.",
+          "Она села за стол, чтобы написать ответ, но никак не могла придумать первую строчку. Конверт так и остался белым."
+        ],
+        "en": [
+          "The mother read her son’s letter over and over. Outside the window, the first snow had begun to fall.",
+          "She sat down at the desk to answer it, but the opening line simply would not come to her. The envelope remained blank."
+        ]
+      }
+    },
+    {
+      "id": "ja-06",
+      "split": "test",
+      "source_lang": "ja",
+      "tags": [
+        "dialogue",
+        "register",
+        "punctuation",
+        "negation"
+      ],
+      "review_note": "Polite refusal and trailing unfinished speech; do not turn it into agreement.",
+      "source_paragraphs": [
+        "「もう少し、ここにいらっしゃいませんか。」",
+        "「ありがとうございます。でも、これ以上は……」旅人は帽子を取って頭を下げた。"
+      ],
+      "references": {
+        "ru": [
+          "— Не останетесь ли вы здесь ещё немного?",
+          "— Благодарю вас. Но дольше я… — Путник снял шляпу и поклонился."
+        ],
+        "en": [
+          "“Would you care to stay a little longer?”",
+          "“Thank you. But I really can’t…” The traveler removed his hat and bowed."
+        ]
+      }
+    },
+    {
+      "id": "ja-07",
+      "split": "test",
+      "source_lang": "ja",
+      "tags": [
+        "idiom",
+        "polysemy",
+        "figurative"
+      ],
+      "review_note": "手を貸す is helping, not lending a literal hand.",
+      "source_paragraphs": [
+        "橋の修理に手を貸してくれたのは、いつも無口な隣人だった。夕方、二人は何も言わずに川の流れを見ていた。"
+      ],
+      "references": {
+        "ru": [
+          "Помочь с ремонтом моста пришёл сосед, обычно немногословный. Под вечер они вдвоём молча смотрели на течение реки."
+        ],
+        "en": [
+          "It was the usually taciturn neighbor who lent a hand repairing the bridge. At dusk the two watched the river flow without saying a word."
+        ]
+      }
+    },
+    {
+      "id": "ja-08",
+      "split": "test",
+      "source_lang": "ja",
+      "tags": [
+        "description",
+        "figurative",
+        "paragraph_context",
+        "punctuation"
+      ],
+      "review_note": "Keep the sound, the locked door, the contrasting imagined scenery, and the ending question.",
+      "source_paragraphs": [
+        "夜更けの図書館で、時計だけが乾いた音を立てていた。棚と棚の間には、海底のような青い静けさが沈んでいた。",
+        "扉に鍵がかかっていることは知っていた。それでも少女の遥は、向こう側から波の音がするような気がしてならなかった。誰かが読んでいるのだろうか。"
+      ],
+      "references": {
+        "ru": [
+          "В библиотеке поздней ночью только часы сухо тикали. Между стеллажами залегла синяя тишина, словно на морском дне.",
+          "Девочка Харука знала, что дверь заперта. И всё же ей упорно казалось, что за нею слышен шум волн. Неужели там кто-то читает?"
+        ],
+        "en": [
+          "Late at night in the library, only the clock made its dry ticking sound. A blue silence, like the seabed, lay between the shelves.",
+          "The girl Haruka knew the door was locked. Even so, she could not shake the feeling that waves were breaking on the other side. Was someone reading in there?"
+        ]
+      }
+    },
+    {
+      "id": "ko-01",
+      "split": "dev",
+      "source_lang": "ko",
+      "tags": [
+        "description",
+        "figurative",
+        "tense_aspect"
+      ],
+      "review_note": "The puddles reflect the sky; the cloud image is a metaphor.",
+      "source_paragraphs": [
+        "비가 그친 골목에는 작은 웅덩이들이 남아 있었다. 아이는 그 안에서 하늘을 발견하고 구름을 밟지 않으려고 조심조심 걸었다."
+      ],
+      "references": {
+        "ru": [
+          "В переулке после дождя остались маленькие лужи. Ребёнок обнаружил в них небо и осторожно шагал, стараясь не наступить на облака."
+        ],
+        "en": [
+          "Small puddles remained in the alley after the rain stopped. A child discovered the sky in them and stepped carefully so as not to tread on the clouds."
+        ]
+      }
+    },
+    {
+      "id": "ko-02",
+      "split": "dev",
+      "source_lang": "ko",
+      "tags": [
+        "dialogue",
+        "register",
+        "punctuation",
+        "negation"
+      ],
+      "review_note": "Respect polite address and the refusal to throw away the cup.",
+      "source_paragraphs": [
+        "“이 컵은 버릴까요?” 수진이 물었다.",
+        "“아니요. 금이 갔어도 아직 쓸 수 있어요.” 할아버지는 컵을 받아 들고 미소를 지었다."
+      ],
+      "references": {
+        "ru": [
+          "— Выбросить эту чашку? — спросила Суджин.",
+          "— Нет. Пусть она и треснула, пользоваться ею ещё можно. — Старик взял чашку и улыбнулся."
+        ],
+        "en": [
+          "“Shall I throw this cup away?” Sujin asked.",
+          "“No. It’s cracked, but we can still use it.” The old man took the cup and smiled."
+        ]
+      }
+    },
+    {
+      "id": "ko-03",
+      "split": "dev",
+      "source_lang": "ko",
+      "tags": [
+        "idiom",
+        "polysemy",
+        "temporal"
+      ],
+      "review_note": "발이 넓다 means well connected; tomorrow is when help is needed.",
+      "source_paragraphs": [
+        "미용실 여주인인 은주는 발이 넓었다. 내일 이사할 사람을 도와줄 친구를 찾는 데에는 한 시간도 걸리지 않았다."
+      ],
+      "references": {
+        "ru": [
+          "У Ынджу, хозяйки парикмахерской, было много знакомых. Не прошло и часа, как она нашла друга, готового помочь человеку, который завтра переезжал."
+        ],
+        "en": [
+          "Eunju, the owner of the hair salon, had a wide circle of contacts. It took her less than an hour to find a friend to help someone moving the next day."
+        ]
+      }
+    },
+    {
+      "id": "ko-04",
+      "split": "test",
+      "source_lang": "ko",
+      "tags": [
+        "named_entities",
+        "numerical_detail",
+        "temporal"
+      ],
+      "review_note": "Preserve time, location, two tickets, and the order of the actions.",
+      "source_paragraphs": [
+        "오후 네 시 반, 청년 지훈은 대구역 앞에서 민서를 만났다. 표 두 장을 건네고 나서야 가방에 지갑이 없다는 것을 알아차렸다."
+      ],
+      "references": {
+        "ru": [
+          "В половине пятого дня молодой Чихун встретил Минсо перед вокзалом Тэгу. Только передав два билета, он заметил, что в сумке нет кошелька."
+        ],
+        "en": [
+          "At half past four in the afternoon, young Jihun met Minseo in front of Daegu Station. Only after handing over the two tickets did he realize his wallet was missing from his bag."
+        ]
+      }
+    },
+    {
+      "id": "ko-05",
+      "split": "test",
+      "source_lang": "ko",
+      "tags": [
+        "paragraph_context",
+        "reference",
+        "ellipsis"
+      ],
+      "review_note": "Keep the grandfather as maker and the girl as recipient; second paragraph refers to the same scarf.",
+      "source_paragraphs": [
+        "할아버지는 손녀에게 푸른 목도리를 떠 주었다. 겨울이 끝나기 전까지 꼭 쓰고 다니라고 했다.",
+        "봄이 왔는데도 소녀는 그것을 서랍에 넣지 못했다. 아직 할아버지의 손길이 남아 있는 듯했다."
+      ],
+      "references": {
+        "ru": [
+          "Дедушка связал внучке синий шарф. Он велел ей непременно носить его до конца зимы.",
+          "Даже когда пришла весна, девочка не смогла убрать шарф в ящик. Казалось, в нём всё ещё сохранилось тепло дедушкиных рук."
+        ],
+        "en": [
+          "Grandfather knitted a blue scarf for his granddaughter. He told her to wear it faithfully until winter was over.",
+          "Even when spring came, the girl could not bring herself to put it in a drawer. It seemed to retain the touch of her grandfather’s hands."
+        ]
+      }
+    },
+    {
+      "id": "ko-06",
+      "split": "test",
+      "source_lang": "ko",
+      "tags": [
+        "dialogue",
+        "register",
+        "idiom"
+      ],
+      "review_note": "마음이 놓이다 expresses relief; the friend uses polite informal style.",
+      "source_paragraphs": [
+        "“무사히 도착했어요?” 현우가 전화를 걸어 물었다.",
+        "“네, 이제 마음이 놓여요. 아까는 길을 잃은 줄 알았거든요.”"
+      ],
+      "references": {
+        "ru": [
+          "— Благополучно добрались? — спросил Хёну по телефону.",
+          "— Да, теперь спокойнее. А то казалось, что дорогу уже не найти."
+        ],
+        "en": [
+          "“Did you get there safely?” Hyunwoo asked over the phone.",
+          "“Yes, I’m relieved now. Earlier I thought I’d lost my way.”"
+        ]
+      }
+    },
+    {
+      "id": "ko-07",
+      "split": "test",
+      "source_lang": "ko",
+      "tags": [
+        "negation",
+        "tense_aspect",
+        "figurative"
+      ],
+      "review_note": "Never opened the letter, but thought about it; do not reverse this contrast.",
+      "source_paragraphs": [
+        "그녀는 끝내 봉투를 열지 않았다. 그러나 그 안에 무엇이 쓰여 있을지 생각하지 않은 날은 하루도 없었다."
+      ],
+      "references": {
+        "ru": [
+          "Она так и не вскрыла конверт. Однако не было ни дня, когда бы она не думала о том, что могло быть написано внутри."
+        ],
+        "en": [
+          "She never did open the envelope. Yet not a single day passed without her wondering what might be written inside."
+        ]
+      }
+    },
+    {
+      "id": "ko-08",
+      "split": "test",
+      "source_lang": "ko",
+      "tags": [
+        "description",
+        "figurative",
+        "paragraph_context",
+        "reference"
+      ],
+      "review_note": "Old light and new lamp are contrasted; the last image preserves memory, not literal sound.",
+      "source_paragraphs": [
+        "언덕 위의 집은 밤이 되면 작은 등대처럼 빛났다. 바닷가에서 돌아오는 어부들은 그 불빛을 보고 길을 찾곤 했다.",
+        "새 가로등이 들어선 뒤로는 아무도 그 창을 올려다보지 않았다. 그래도 주인은 매일 저녁 불을 켰다. 창문 너머로 오래전의 발소리가 들리는 것 같았기 때문이다."
+      ],
+      "references": {
+        "ru": [
+          "С наступлением ночи дом на холме светился, словно маленький маяк. Рыбаки, возвращавшиеся с берега, находили дорогу по этому огоньку.",
+          "После установки нового уличного фонаря никто больше не смотрел на то окно. Но хозяин дома всё равно зажигал свет каждый вечер: казалось, из-за окна доносились шаги давно минувших дней."
+        ],
+        "en": [
+          "At night the house on the hill shone like a little lighthouse. Fishermen returning from the shore used to find their way by its light.",
+          "Once a new streetlamp was installed, no one looked up at that window anymore. Even so, the owner lit the lamp every evening, for it seemed that footsteps from long ago could be heard beyond the window."
+        ]
+      }
+    },
+    {
+      "id": "en-01",
+      "split": "dev",
+      "source_lang": "en",
+      "tags": [
+        "description",
+        "figurative",
+        "tense_aspect"
+      ],
+      "review_note": "Retain the dawn imagery and sound contrast.",
+      "source_paragraphs": [
+        "The city had not quite woken. A pale ribbon of light slipped between the roofs, and somewhere a milk bottle rang against a doorstep."
+      ],
+      "references": {
+        "ru": [
+          "Город ещё не совсем проснулся. Бледная лента света проскользнула между крышами, и где-то звякнула о порог бутылка молока."
+        ],
+        "ja": [
+          "街はまだすっかり目を覚ましてはいなかった。淡い光の帯が屋根の間をすり抜け、どこかで牛乳瓶が玄関先の敷居に当たって音を立てた。"
+        ]
+      }
+    },
+    {
+      "id": "en-02",
+      "split": "dev",
+      "source_lang": "en",
+      "tags": [
+        "dialogue",
+        "register",
+        "punctuation"
+      ],
+      "review_note": "The answer is hesitant rather than a promise.",
+      "source_paragraphs": [
+        "“Will you be back before dark?” he asked.",
+        "“I’ll try,” Lena said, without looking up from her boots."
+      ],
+      "references": {
+        "ru": [
+          "— Ты вернёшься до темноты? — спросил он.",
+          "— Постараюсь, — сказала Лена, не отрывая взгляда от сапог."
+        ],
+        "ja": [
+          "「暗くなる前に帰ってくるかい？」と彼は尋ねた。",
+          "「そうするつもりだけど」とレナはブーツから目を上げずに答えた。"
+        ]
+      }
+    },
+    {
+      "id": "en-03",
+      "split": "dev",
+      "source_lang": "en",
+      "tags": [
+        "idiom",
+        "polysemy",
+        "negation"
+      ],
+      "review_note": "Break the ice means ease initial social tension, not literal breaking.",
+      "source_paragraphs": [
+        "Nobody at the table knew what to say. The waiter broke the ice with a joke about the rain, and soon even the quietest guest was laughing."
+      ],
+      "references": {
+        "ru": [
+          "Никто за столом не знал, что сказать. Официант разрядил обстановку шуткой о дожде, и вскоре смеялся даже самый молчаливый гость."
+        ],
+        "ja": [
+          "テーブルを囲む誰もが何を言えばいいのか分からなかった。給仕が雨について冗談を言って場を和ませると、やがて一番無口な客まで笑い出した。"
+        ]
+      }
+    },
+    {
+      "id": "en-04",
+      "split": "test",
+      "source_lang": "en",
+      "tags": [
+        "named_entities",
+        "numerical_detail",
+        "punctuation",
+        "temporal"
+      ],
+      "review_note": "Dr. is an abbreviation, not a sentence boundary; retain dates, price and visit purpose.",
+      "source_paragraphs": [
+        "Dr. Evelyn Reed reached York on 3 October. At the station she bought two postcards for £1.50 each, one for her younger sister and one for the patient she would visit the following morning."
+      ],
+      "references": {
+        "ru": [
+          "Доктор Эвелин Рид прибыла в Йорк 3 октября. На вокзале она купила две открытки по 1,50 фунта за каждую: одну младшей сестре, другую пациенту, которого собиралась навестить на следующее утро."
+        ],
+        "ja": [
+          "エヴリン・リード医師は10月3日にヨークに着いた。駅で1枚1.50ポンドの絵はがきを2枚買った。1枚は妹のため、もう1枚は翌朝に見舞う予定の患者のためだった。"
+        ]
+      }
+    },
+    {
+      "id": "en-05",
+      "split": "test",
+      "source_lang": "en",
+      "tags": [
+        "paragraph_context",
+        "reference",
+        "tense_aspect"
+      ],
+      "review_note": "Mara lent the book to her brother; the second paragraph refers back to him and that book.",
+      "source_paragraphs": [
+        "Mara lent her younger brother the only copy of the atlas their father had left them. He promised to bring it back on Sunday.",
+        "When the doorbell rang a week later, she recognized the worn green cover before she saw his face. He had mended the torn spine with blue thread."
+      ],
+      "references": {
+        "ru": [
+          "Мара одолжила младшему брату единственный экземпляр атласа, оставленного им отцом. Он пообещал вернуть его в воскресенье.",
+          "Когда через неделю зазвонил дверной звонок, она узнала потёртую зелёную обложку раньше, чем увидела лицо брата. Он прошил порванный корешок синей ниткой."
+        ],
+        "ja": [
+          "マーラは、父が二人に残したたった一冊の地図帳を弟に貸した。彼は日曜日に返すと約束した。",
+          "一週間後、玄関のベルが鳴ったとき、彼の顔より先に擦り切れた緑の表紙が目に入った。彼は破れた背を青い糸で繕っていた。"
+        ]
+      }
+    },
+    {
+      "id": "en-06",
+      "split": "test",
+      "source_lang": "en",
+      "tags": [
+        "dialogue",
+        "register",
+        "ellipsis",
+        "punctuation"
+      ],
+      "review_note": "Question, interruption and understated answer should retain the meaning.",
+      "source_paragraphs": [
+        "“You wouldn’t happen to have a spare key, would you?”",
+        "“Well, I did, but…” The caretaker glanced at the river. “Let’s just say it won’t open any doors now.”"
+      ],
+      "references": {
+        "ru": [
+          "— У вас случайно нет запасного ключа?",
+          "— Ну, был, но… — Смотритель взглянул на реку. — Скажем так: теперь он ни одной двери не откроет."
+        ],
+        "ja": [
+          "「予備の鍵をお持ちだったりしませんか？」",
+          "「ええ、あったんですが……」管理人はちらりと川を見た。「今ではどの扉も開けられない、とだけ言っておきましょう」"
+        ]
+      }
+    },
+    {
+      "id": "en-07",
+      "split": "test",
+      "source_lang": "en",
+      "tags": [
+        "idiom",
+        "polysemy",
+        "negation"
+      ],
+      "review_note": "At first bank is financial, then river bank; did not draw money.",
+      "source_paragraphs": [
+        "He had meant to stop at the bank and withdraw some money. Instead, he sat on the riverbank until the shops closed, watching the boats drift past."
+      ],
+      "references": {
+        "ru": [
+          "Он собирался зайти в банк и снять немного денег. Вместо этого он просидел на берегу реки до закрытия магазинов, наблюдая за проплывающими лодками."
+        ],
+        "ja": [
+          "彼は銀行に寄っていくらかお金を下ろすつもりだった。それなのに店が閉まるまで川岸に座り、流れていく舟を眺めていた。"
+        ]
+      }
+    },
+    {
+      "id": "en-08",
+      "split": "test",
+      "source_lang": "en",
+      "tags": [
+        "description",
+        "figurative",
+        "paragraph_context",
+        "reference"
+      ],
+      "review_note": "The bells mark remembered time; preserve the physical silence and the ending.",
+      "source_paragraphs": [
+        "The old clock tower had lost its bells in the winter storm. Above the empty square, the clock hands still traveled round as though nothing had changed.",
+        "At noon, Isabel shut her eyes. For a moment she could almost hear the familiar twelve strokes. Then a bicycle bell sounded on the street below, and the memory was gone."
+      ],
+      "references": {
+        "ru": [
+          "Старая часовая башня лишилась колоколов во время зимней бури. Над пустой площадью стрелки часов продолжали двигаться по кругу, будто ничего не изменилось.",
+          "В полдень Исабель закрыла глаза. На мгновение ей почти почудились привычные двенадцать ударов. Затем на улице внизу прозвенел велосипедный звонок, и воспоминание исчезло."
+        ],
+        "ja": [
+          "古い時計塔は冬の嵐で鐘を失っていた。誰もいない広場の上で、時計の針は何も変わらなかったかのように回り続けていた。",
+          "正午、イサベルは目を閉じた。一瞬、聞き慣れた十二回の鐘の音が聞こえるようだった。すると下の通りで自転車のベルが鳴り、その記憶は消えた。"
+        ]
+      }
+    },
+    {
+      "id": "ru-01",
+      "split": "dev",
+      "source_lang": "ru",
+      "tags": [
+        "description",
+        "figurative",
+        "tense_aspect"
+      ],
+      "review_note": "Keep the raindrops and metaphorical trembling reflection.",
+      "source_paragraphs": [
+        "Дождь давно закончился, но с ветвей ещё падали редкие капли. В луже дрожало отражение старой липы, словно дерево никак не могло успокоиться."
+      ],
+      "references": {
+        "en": [
+          "The rain had ended long ago, but an occasional drop still fell from the branches. The old linden’s reflection trembled in a puddle, as though the tree could not settle down."
+        ],
+        "ja": [
+          "雨はとっくにやんでいたが、枝からはまだ時折しずくが落ちていた。水たまりに映った古いシナノキの姿は、木がなかなか落ち着かないかのように揺れていた。"
+        ],
+        "ko": [
+          "비는 진작 그쳤지만 나뭇가지에서는 아직 이따금 물방울이 떨어졌다. 웅덩이에 비친 오래된 피나무의 모습은 나무가 도무지 진정하지 못하는 듯 떨리고 있었다."
+        ]
+      }
+    },
+    {
+      "id": "ru-02",
+      "split": "dev",
+      "source_lang": "ru",
+      "tags": [
+        "dialogue",
+        "register",
+        "punctuation"
+      ],
+      "review_note": "Polite invitation and request to wait for a friend.",
+      "source_paragraphs": [
+        "— Проходите, пожалуйста, у нас тепло, — сказала хозяйка.",
+        "— Спасибо, но можно я сперва дождусь друга? — ответил гость."
+      ],
+      "references": {
+        "en": [
+          "“Please come in; it’s warm inside,” the hostess said.",
+          "“Thank you, but may I wait for my friend first?” the guest replied."
+        ],
+        "ja": [
+          "「どうぞお入りください。中は暖かいですよ」と女主人は言った。",
+          "「ありがとうございます。でも、先に友人を待ってもよろしいですか？」と客は答えた。"
+        ],
+        "ko": [
+          "“어서 들어오세요. 안은 따뜻해요.” 여주인이 말했다.",
+          "“감사합니다. 그런데 먼저 친구를 기다려도 될까요?” 손님이 대답했다."
+        ]
+      }
+    },
+    {
+      "id": "ru-03",
+      "split": "dev",
+      "source_lang": "ru",
+      "tags": [
+        "idiom",
+        "polysemy",
+        "negation"
+      ],
+      "review_note": "Руки не доходили indicates lack of opportunity, not inability to reach physically.",
+      "source_paragraphs": [
+        "Наконец Андрей починил скрипучую калитку. Всю осень до неё не доходили руки, хотя инструменты давно лежали в сарае."
+      ],
+      "references": {
+        "en": [
+          "At last Andrei repaired the creaking gate. All autumn he had never got around to it, although the tools had long been lying in the shed."
+        ],
+        "ja": [
+          "アンドレイはようやくきしむ小門を直した。道具はずっと物置にあったのに、秋の間はその修理に手が回らなかった。"
+        ],
+        "ko": [
+          "안드레이는 마침내 삐걱거리는 작은 대문을 고쳤다. 공구는 진작부터 헛간에 있었지만 가을 내내 손볼 겨를이 없었다."
+        ]
+      }
+    },
+    {
+      "id": "ru-04",
+      "split": "test",
+      "source_lang": "ru",
+      "tags": [
+        "named_entities",
+        "numerical_detail",
+        "temporal",
+        "punctuation"
+      ],
+      "review_note": "Preserve the 6:40 departure, three days, and person names.",
+      "source_paragraphs": [
+        "Вера и Николай выехали из Твери в 6:40 утра. До начала выставки оставалось три дня, а в чемодане лежали только два рисунка из обещанных пяти."
+      ],
+      "references": {
+        "en": [
+          "Vera and Nikolai left Tver at 6:40 in the morning. There were three days left before the exhibition opened, and their suitcase contained only two of the five promised drawings."
+        ],
+        "ja": [
+          "ヴェーラとニコライは朝6時40分にトヴェリを出発した。展覧会の開幕まであと3日しかなく、スーツケースには約束した5枚の絵のうち2枚しか入っていなかった。"
+        ],
+        "ko": [
+          "베라와 니콜라이는 오전 6시 40분에 트베리를 떠났다. 전시회 개막까지 사흘이 남았지만 여행 가방에는 약속한 그림 다섯 점 중 두 점만 들어 있었다."
+        ]
+      }
+    },
+    {
+      "id": "ru-05",
+      "split": "test",
+      "source_lang": "ru",
+      "tags": [
+        "paragraph_context",
+        "reference",
+        "tense_aspect"
+      ],
+      "review_note": "Ann gives the diary to her sister; second paragraph refers to that diary and their childhood.",
+      "source_paragraphs": [
+        "Анна протянула младшей сестре старый дневник в тканевой обложке. Его они вели по очереди, когда обе ещё учились в школе.",
+        "На первой странице стояла дата, которую сестра давно забыла. Она улыбнулась и вдруг услышала в памяти их детский смех."
+      ],
+      "references": {
+        "en": [
+          "Anna handed her younger sister an old clothbound diary. They had taken turns writing in it when they were both still at school.",
+          "On the first page was a date her sister had long forgotten. She smiled and suddenly heard their childhood laughter in her memory."
+        ],
+        "ja": [
+          "アンナは布張りの古い日記帳を妹に差し出した。二人がまだ学校に通っていた頃、交代で書いていたものだった。",
+          "最初のページには、妹がとうに忘れていた日付が記されていた。彼女はほほえみ、ふと幼い頃の二人の笑い声を思い出した。"
+        ],
+        "ko": [
+          "안나는 천으로 표지를 씌운 낡은 일기장을 여동생에게 건넸다. 둘 다 아직 학교에 다니던 시절에 번갈아 쓰던 일기장이었다.",
+          "첫 장에는 안나의 여동생이 오래전에 잊어버린 날짜가 적혀 있었다. 그녀는 미소를 지으며 문득 어린 시절 두 사람의 웃음소리를 떠올렸다."
+        ]
+      }
+    },
+    {
+      "id": "ru-06",
+      "split": "test",
+      "source_lang": "ru",
+      "tags": [
+        "dialogue",
+        "ellipsis",
+        "punctuation",
+        "register"
+      ],
+      "review_note": "Unfinished objection and consolation; preserve who speaks.",
+      "source_paragraphs": [
+        "— Ты ведь не сердишься? Я хотел предупредить, но…",
+        "— Не объясняй, — тихо сказала Ольга. — Главное, что ты вернулся."
+      ],
+      "references": {
+        "en": [
+          "“You’re not angry, are you? I meant to warn you, but…”",
+          "“Don’t explain,” Olga said softly. “What matters is that you came back.”"
+        ],
+        "ja": [
+          "「怒ってないよね？ 前もって知らせるつもりだったんだけど……」",
+          "「説明しなくていいわ」とオリガは静かに言った。「帰ってきてくれたことが一番大切なの」"
+        ],
+        "ko": [
+          "“화난 건 아니지? 미리 알려 주려고 했는데…”",
+          "“설명하지 않아도 돼.” 올가가 나직이 말했다. “중요한 건 네가 돌아왔다는 거야.”"
+        ]
+      }
+    },
+    {
+      "id": "ru-07",
+      "split": "test",
+      "source_lang": "ru",
+      "tags": [
+        "idiom",
+        "polysemy",
+        "negation"
+      ],
+      "review_note": "Ключ has two meanings: spring and door key; retain the negation.",
+      "source_paragraphs": [
+        "За домом бил ключ с ледяной водой. Пётр опустил в него ладони и только тогда вспомнил, что ключ от двери так и не положил в карман."
+      ],
+      "references": {
+        "en": [
+          "An icy spring bubbled up behind the house. Pyotr dipped his hands into it, and only then remembered that he had never put the door key in his pocket."
+        ],
+        "ja": [
+          "家の裏には冷たい湧き水がこんこんと湧いていた。ピョートルはその水に両手を浸し、そこでようやく玄関の鍵をポケットに入れ忘れたことを思い出した。"
+        ],
+        "ko": [
+          "집 뒤에서는 얼음처럼 차가운 샘물이 솟아나고 있었다. 표트르는 그 물에 두 손을 담갔다가 그제야 집 열쇠를 주머니에 넣지 않았다는 사실을 떠올렸다."
+        ]
+      }
+    },
+    {
+      "id": "ru-08",
+      "split": "test",
+      "source_lang": "ru",
+      "tags": [
+        "description",
+        "figurative",
+        "paragraph_context",
+        "reference"
+      ],
+      "review_note": "The empty station and a dreamed railway contrast with the actual morning sounds.",
+      "source_paragraphs": [
+        "На заброшенной станции ветер перебирал сухие листья, как старый музыкант ноты. Рельсы исчезали в густой траве, и казалось, что они ведут в совсем другую эпоху.",
+        "Мальчик прислонился к холодному столбу и представил, как подходит поезд. Но вместо гудка услышал голоса птиц и далёкий шум проснувшейся деревни."
+      ],
+      "references": {
+        "en": [
+          "At the abandoned station the wind shuffled dry leaves like an old musician sorting sheet music. The rails vanished into thick grass and seemed to lead into an entirely different era.",
+          "The boy leaned against a cold post and imagined a train pulling in. But instead of a whistle he heard birdsong and the distant sounds of the village waking up."
+        ],
+        "ja": [
+          "廃駅では、老いた音楽家が楽譜をめくるように、風が乾いた葉を弄んでいた。線路は生い茂る草の中へ消え、まるでまったく別の時代へ続いているかのようだった。",
+          "少年は冷たい柱にもたれ、列車が入ってくるところを想像した。だが汽笛の代わりに聞こえたのは、鳥の声と目覚めた村の遠い物音だった。"
+        ],
+        "ko": [
+          "버려진 역에서 바람은 늙은 음악가가 악보를 넘기듯 마른 잎을 뒤적였다. 철길은 무성한 풀 속으로 사라졌고, 전혀 다른 시대로 이어지는 듯했다.",
+          "소년은 차가운 기둥에 기대어 열차가 들어오는 모습을 상상했다. 그러나 기적 소리 대신 새들의 지저귐과 잠에서 깨어난 마을의 먼 소음이 들렸다."
+        ]
+      }
+    }
+  ]
+}
