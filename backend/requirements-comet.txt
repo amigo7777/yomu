@@ -1,0 +1,6 @@
+# Install only in a separate evaluation environment (Python 3.11 recommended).
+-r requirements-evaluation.txt
+unbabel-comet==2.2.7
+transformers==4.55.4
+pytorch-lightning==2.5.5
+setuptools<81

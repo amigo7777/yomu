@@ -1,0 +1,14 @@
+FROM python:3.11-slim AS lexical
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 HF_HUB_DISABLE_TELEMETRY=1
+WORKDIR /srv
+COPY requirements-evaluation.txt ./
+RUN pip install -r requirements-evaluation.txt
+COPY scripts/__init__.py scripts/literary_corpus.py scripts/evaluate_translation_quality.py ./scripts/
+COPY scripts/data/literary_corpus.json ./scripts/data/
+ENTRYPOINT ["python", "-m", "scripts.evaluate_translation_quality"]
+
+# Separate, opt-in CPU evaluator: neither API nor worker installs COMET.
+FROM lexical AS comet
+COPY requirements-comet.txt ./
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 \
+    && pip install -r requirements-comet.txt
