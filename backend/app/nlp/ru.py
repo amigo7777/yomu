@@ -110,3 +110,15 @@ def analyze(text: str) -> list[dict]:
     if end < len(text):
         tokens.append({"s": text[end:], "t": "x"})
     return tokens
+
+
+def proper_name_candidate(surface: str) -> tuple[str, str] | None:
+    """Optional offline name evidence; does not change the reader token schema."""
+    if not surface[:1].isupper() or not _CYRILLIC.fullmatch(surface):
+        return None
+    best = _morph().parse(surface.lower().replace("‑", "-"))[0]
+    for grammeme, kind in (("Name", "given"), ("Surn", "surname"), ("Patr", "person"),
+                           ("Geox", "place"), ("Orgn", "proper"), ("Trad", "proper")):
+        if grammeme in best.tag:
+            return best.normal_form, kind
+    return None

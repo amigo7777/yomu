@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "book_id": "ja-02",
+  "source_lang": "ja",
+  "target_lang": "ru",
+  "entries": [
+    {
+      "id": "misaki",
+      "kind": "name",
+      "source_forms": ["美咲"],
+      "preferred_target": "Мисаки",
+      "accepted_forms": [],
+      "review_forms": ["Мисакы", "Мисакиэ"]
+    }
+  ]
+}
