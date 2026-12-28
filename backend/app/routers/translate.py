@@ -14,11 +14,13 @@ from ..nlp import grammar, levels
 from ..nlp.alignment.service import alignment_requested, try_alignment
 from ..providers import get_translator
 from ..providers.cache_key import translation_cache_key
+from ..providers.concurrency import SingleFlight
 from ..providers.languages import LOCAL_PROVIDERS, supports_local
 from ..schemas import TranslateIn
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["translate"])
+_cache_flights = SingleFlight()
 
 
 def cached(db: Session, key: str, fn, *, cacheable=lambda value: True, admissible=lambda value: True):
@@ -26,11 +28,25 @@ def cached(db: Session, key: str, fn, *, cacheable=lambda value: True, admissibl
     row = db.get(TranslationCache, k)
     if row and admissible(row.value):
         return row.value
-    value = fn()
-    if cacheable(value):
-        db.merge(TranslationCache(key=k, value=value))
-        db.commit()
-    return value
+
+    def compute_or_read():
+        # End the first read transaction before rechecking: another flight
+        # may have finished after our miss but before our registration.
+        db.rollback()
+        row = db.get(TranslationCache, k)
+        if row and admissible(row.value):
+            return row.value
+        # Both call sites have performed reads only. Do not retain a pool
+        # connection during queueing/generation, especially on cold load.
+        db.rollback()
+        value = fn()
+        if cacheable(value):
+            db.merge(TranslationCache(key=k, value=value))
+            db.commit()
+        return value
+
+    return _cache_flights.run(k, compute_or_read, on_join=db.rollback,
+                              timeout_seconds=settings.madlad_queue_timeout_seconds)
 
 
 def word_levels(db: Session, lang: str, lemmas: list[str]) -> dict[str, str]:
@@ -68,6 +84,8 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         if source_module.grammar is not None:
             result["grammar_patterns"] = source_module.grammar(tokens)
             result["grammar_offset_encoding"] = "unicode_codepoint"
+        # word_levels may have opened a new read transaction.
+        db.rollback()
         translator = get_translator()
         detailed = translator.translate_detailed(text, body.lang, target_lang=target_lang)
         if (detailed.source_lang != body.lang or detailed.target_lang != target_lang

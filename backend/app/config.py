@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     translation_alignment_local_files_only: bool = True
     madlad_model: str = "google/madlad400-3b-mt"
     madlad_quant: str = ""  # "" | 8bit | 4bit
+    # Process-local queue; timeout bounds waiting, not an active generation.
+    madlad_max_waiters: int = Field(default=4, ge=0, le=32)
+    madlad_queue_timeout_seconds: float = Field(default=120, gt=0, le=600)
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
 

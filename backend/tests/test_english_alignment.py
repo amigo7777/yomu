@@ -98,6 +98,9 @@ class MemoryDB:
     def commit(self):
         pass
 
+    def rollback(self):
+        pass
+
 
 class EnglishAlignmentApiTests(unittest.TestCase):
     def setUp(self):

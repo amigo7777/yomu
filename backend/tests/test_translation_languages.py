@@ -204,6 +204,9 @@ class CacheDB:
     def commit(self):
         pass
 
+    def rollback(self):
+        pass
+
 
 class TranslationLanguageApiTests(unittest.TestCase):
     def setUp(self):

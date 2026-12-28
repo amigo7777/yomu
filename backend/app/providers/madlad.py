@@ -1,10 +1,10 @@
 import gc
 import logging
-import threading
 
 from ..config import settings
 from ..nlp import get_source_module, segment_sentences, textcheck
 from ..nlp.context import ContextBudgetError
+from .concurrency import InferenceGate
 from .context_input import contextual_spans
 from .languages import default_target, madlad_input, validate_pair
 from .result import TranslationResult, WindowGeneration, assemble, legacy_spans
@@ -33,7 +33,7 @@ class MadladTranslator:
 
     def __init__(self, *, local_files_only: bool = False) -> None:
         self._local_files_only = local_files_only
-        self._lock = threading.Lock()
+        self._gate = InferenceGate(settings.madlad_max_waiters, settings.madlad_queue_timeout_seconds)
         self._tok = None
         self._model = None
         self._device = "cpu"
@@ -50,8 +50,8 @@ class MadladTranslator:
             ) from e
 
         cuda = torch.cuda.is_available()
-        self._device = "cuda" if cuda else "cpu"
-        self._tok = AutoTokenizer.from_pretrained(settings.madlad_model, local_files_only=self._local_files_only)
+        device = "cuda" if cuda else "cpu"
+        tokenizer = AutoTokenizer.from_pretrained(settings.madlad_model, local_files_only=self._local_files_only)
         quant = settings.madlad_quant.strip().lower()
         kwargs: dict = {}
         # T5-модели в fp16 могут давать переполнение, поэтому bf16 предпочтительнее, где он поддерживается
@@ -72,13 +72,15 @@ class MadladTranslator:
                 log.warning("bf16 недоступен: в fp16 MADLAD может выдавать мусор; при проблемах задайте MADLAD_QUANT=8bit")
         model = AutoModelForSeq2SeqLM.from_pretrained(settings.madlad_model, low_cpu_mem_usage=True, local_files_only=self._local_files_only, **kwargs)
         if "device_map" not in kwargs:
-            model = model.to(self._device)
+            model = model.to(device)
         self._model = model.eval()
+        self._tok = tokenizer
+        self._device = device
         log.info("MADLAD загружен: device=%s dtype=%s quant=%s", self._device, dtype, quant or "нет")
 
     def prepare(self) -> dict:
         """Load once, expose actual device/model metadata for offline evaluation."""
-        with self._lock:
+        with self._gate.slot():
             self._load()
             config = getattr(self._model, "config", None)
             quant = settings.madlad_quant.strip().lower()
@@ -87,10 +89,13 @@ class MadladTranslator:
                     "quantization": quant if self._device == "cuda" and quant in ("8bit", "4bit") else "none",
                     "model_revision": getattr(config, "_commit_hash", None)}
 
+    def inference_stats(self) -> dict:
+        return self._gate.snapshot()
+
     def release(self) -> None:
         """Release model references in the offline, process-local benchmark."""
         import torch
-        with self._lock:
+        with self._gate.slot():
             self._model = self._tok = None
             gc.collect()
             if torch.cuda.is_available():
@@ -131,9 +136,11 @@ class MadladTranslator:
             return self._run(text, 4, strict, contextual=contextual, target_lang=target_lang, **completion)
         except torch.cuda.OutOfMemoryError:
             log.warning("Не хватило видеопамяти, повтор без beam search")
-            gc.collect()
-            torch.cuda.empty_cache()
-            return self._run(text, 1, strict, contextual=contextual, target_lang=target_lang, **completion)
+        # Leave the exception handler before reclaiming memory: its
+        # traceback can retain generation tensors until the exception clears.
+        gc.collect()
+        torch.cuda.empty_cache()
+        return self._run(text, 1, strict, contextual=contextual, target_lang=target_lang, **completion)
 
     def _sentence(self, text: str, *, contextual: bool = False, target_lang: str = "ru",
                   require_complete: bool = False) -> str:
@@ -152,7 +159,7 @@ class MadladTranslator:
 
     def translate_detailed(self, text: str, lang: str, *, target_lang: str = "ru") -> TranslationResult:
         validate_pair(lang, target_lang)
-        with self._lock:
+        with self._gate.slot():
             self._load()
             if settings.translation_context_enabled and get_source_module(lang).contextual_translation:
                 spans = contextual_spans(text, lang, lambda s: len(self._tok(
@@ -174,7 +181,7 @@ class MadladTranslator:
         if sum(len(segment_sentences(p, lang)) for p in paragraphs) > settings.translation_context_max_sentences:
             raise ContextBudgetError("Window exceeds sentence budget")
         text = "\n\n".join(paragraphs)
-        with self._lock:
+        with self._gate.slot():
             self._load()
             count = len(self._tok(madlad_input(text, target_lang), truncation=False,
                                   add_special_tokens=True).input_ids)
@@ -187,15 +194,15 @@ class MadladTranslator:
                        *, target_lang: str | None = None) -> str:
         target = default_target(lang) if target_lang is None else target_lang
         validate_pair(lang, target)
-        with self._lock:
+        with self._gate.slot():
             self._load()
             return self._sentence(word) if target == "ru" else self._sentence(word, target_lang=target)
 
     def translate_word_batch(self, words: list[str], lang: str, *, target_lang: str) -> tuple[str, list[str | None]]:
         validate_pair(lang, target_lang)
         validate_words(words)
-        import torch
-        with self._lock:
+        with self._gate.slot(optional=True):
+            import torch
             self._load()
             inputs = self._tok([madlad_input(w, target_lang) for w in words],
                                padding=True, truncation=False, return_tensors="pt").to(self._device)

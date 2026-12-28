@@ -1,10 +1,13 @@
 import logging
 from functools import lru_cache
+from threading import Lock
 
 from ..config import settings
+from .concurrency import InferenceBusy
 from .languages import default_target, requires_local, supports_local, validate_pair
 
 log = logging.getLogger(__name__)
+_translator_lock = Lock()
 
 
 def _make(name: str):
@@ -37,6 +40,8 @@ class FallbackTranslator:
             result = getattr(self.primary, method)(*args, **kwargs)
             self.name = self.primary.name
             return result
+        except InferenceBusy:
+            raise
         except Exception as e:  # noqa: BLE001
             log.warning("Основной переводчик %s не справился (%s), перевожу через %s", self.primary.name, e, self.fallback.name)
             result = getattr(self.fallback, method)(*args, **kwargs)
@@ -78,6 +83,8 @@ class FallbackTranslator:
         kwargs = {} if target_lang == "ru" else {"target_lang": target_lang}
         try:
             return self.primary.translate_word(word, lang, context, **kwargs), self.primary.name
+        except InferenceBusy:
+            raise
         except Exception as e:
             log.warning("Word translation failed in %s (%s); trying %s", self.primary.name, e, self.fallback.name)
             return self.fallback.translate_word(word, lang, context, **kwargs), self.fallback.name
@@ -90,6 +97,8 @@ class FallbackTranslator:
         # provider. Do not overwrite the shared last-sentence provider name.
         try:
             return self.primary.translate_word_batch(words, lang, target_lang=target_lang)
+        except InferenceBusy:
+            raise
         except Exception as e:
             log.warning("Optional word batch failed in %s (%s); trying %s", self.primary.name, e, self.fallback.name)
             return self.fallback.translate_word_batch(words, lang, target_lang=target_lang)
@@ -105,5 +114,8 @@ def _get_translator(primary_name: str, fallback_name: str):
 
 def get_translator():
     validate_translation_configuration()
-    return _get_translator(settings.translation_provider, settings.translation_fallback)
+    # functools.lru_cache does not coalesce simultaneous cold misses.
+    # A second instance would have an independent inference lock and weights.
+    with _translator_lock:
+        return _get_translator(settings.translation_provider, settings.translation_fallback)
 

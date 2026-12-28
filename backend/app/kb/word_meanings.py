@@ -18,6 +18,7 @@ from ..nlp.wsd.resolver import WordSenseDisambiguator
 from ..nlp.wsd.senses import evidence_gloss, excluded_alternatives
 from ..providers import get_translator
 from ..providers.cache_key import translation_cache_key
+from ..providers.concurrency import InferenceBusy
 from ..providers.languages import LOCAL_PROVIDERS, supports_local
 from ..providers.word_batch import MAX_WORD_BATCH, clean_gloss
 from . import _is_function_pos, english_articles, korean_translit, translit
@@ -126,6 +127,13 @@ def _fill_missing(db: Session, missing: dict[str, list[dict]], lang: str, target
                     if text:
                         apply(word, text, provider)
                         writes.append(TranslationCache(key=key, value={"text": text, "source": provider}))
+            except InferenceBusy:
+                # Preserve completed batches; stop before competing with a
+                # pending interactive translation for the remaining words.
+                for _, word in remaining[start:]:
+                    for result in missing[word]:
+                        result["source"] = "busy"
+                break
             except Exception:
                 log.warning("Optional word gloss batch failed", exc_info=True)
         if writes:
