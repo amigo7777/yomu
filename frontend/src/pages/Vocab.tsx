@@ -15,7 +15,7 @@ function Value({ value, lang, busy, onRemove }: {
       {value.kind === "legacy" && <span className="muted small">Старая запись · язык значения не подтверждён</span>}
       {value.trust && <span className={"trust " + value.trust}>{TRUST_LABEL[value.trust]}</span>}
       <button className="btn ghost small" disabled={busy} onClick={onRemove}
-        aria-label={`Убрать значение · ${TARGET_LANG_NAME[value.target_lang]}`}>Убрать значение</button>
+        title="Удалить значение и его историю повторений" aria-label={`Убрать значение · ${TARGET_LANG_NAME[value.target_lang]}`}>Убрать значение</button>
     </div>
     {value.translation ? <div className="vocab-translation" lang={value.translation_lang ?? ""}>{value.translation}</div>
       : <div className="muted small">Без перевода</div>}
@@ -50,7 +50,7 @@ export default function Vocab() {
 
   async function remove(id: number, targetLang?: TargetLang) {
     if (busy !== null) return;
-    if (targetLang === undefined && !window.confirm("Удалить слово и все его сохранённые значения?")) return;
+    if (targetLang === undefined && !window.confirm("Удалить слово, все сохранённые значения и их историю повторений?")) return;
     setBusy(id);
     setError("");
     try {
@@ -78,7 +78,7 @@ export default function Vocab() {
 
   return (
     <main className="page">
-      <h2>Мой словарь</h2>
+      <div className="study-heading"><h2>Мой словарь</h2><Link className="btn primary" to="/study">Повторять слова</Link></div>
       <div className="vocab-filters">
         <div className="vocab-source-filter">
           <span id="vocab-source-label" className="vocab-filter-label">Язык оригинала</span>

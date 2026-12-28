@@ -4,6 +4,7 @@ import Library from "./pages/Library";
 import Login from "./pages/Login";
 import Reader from "./pages/Reader";
 import Vocab from "./pages/Vocab";
+import Study from "./pages/Study";
 
 function Shell() {
   const { email, loading, signOut } = useAuth();
@@ -18,6 +19,7 @@ function Shell() {
         <nav>
           <Link to="/">Библиотека</Link>
           <Link to="/vocab">Мой словарь</Link>
+          <Link to="/study">Повторение</Link>
           <button className="linklike" onClick={signOut} title={email}>
             Выйти
           </button>
@@ -36,6 +38,7 @@ export default function App() {
         <Route path="/" element={<Library />} />
         <Route path="/books/:id" element={<Reader />} />
         <Route path="/vocab" element={<Vocab />} />
+        <Route path="/study" element={<Study />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
