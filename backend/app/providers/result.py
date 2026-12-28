@@ -32,6 +32,18 @@ class TranslationResult:
     groups: tuple[TranslatedGroup, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class WindowGeneration:
+    """One model generation over exactly two adjacent source paragraphs."""
+    source_text: str
+    translation: str
+    source_lang: str
+    target_lang: str
+    provider: str
+    model: str
+    input_tokens: int
+
+
 def assemble(text: str, source_lang: str, target_lang: str, provider: str,
              model: str, pairs: Iterable[tuple[SourceSpan, str]]) -> TranslationResult:
     groups = []

@@ -1,8 +1,8 @@
 """Run the MADLAD-only literary baseline, independently of API/database/cache.
 
-Each original paragraph is translated separately with the current production
-MADLAD policy. Reports are JSONL with a run header, one case row per selected
-pair, and a summary; no automatic quality metrics yet (stage 8.3).
+By default each paragraph is translated separately with the production
+MADLAD policy. The opt-in paragraph-window experiment uses the same provider.
+Reports preserve the run mode, translation provenance and per-case outcomes.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _error(exc: Exception) -> dict:
 
 
 def evaluate(corpus, cases, engine, *, configuration: dict, emit: Callable[[dict], None],
-             clock: Callable[[], float] = time.perf_counter) -> dict:
+             clock: Callable[[], float] = time.perf_counter, window_translator=None) -> dict:
     """Stream a complete report, retaining failed cases and exact provenance.
 
     No retry at the document level and no provider substitution. Identical
@@ -48,7 +48,8 @@ def evaluate(corpus, cases, engine, *, configuration: dict, emit: Callable[[dict
     run = {"type": "run", "run_schema_version": RUN_SCHEMA_VERSION, **corpus.metadata(),
            "started_at": datetime.now(timezone.utc).isoformat(), "provider": "madlad",
            "configuration": configuration, "selected_cases": len(cases),
-           "case_ids": [case.case_id for case in cases], "mode": "paragraph_independent",
+           "case_ids": [case.case_id for case in cases],
+           "mode": "paragraph_window_v1" if window_translator is not None else "paragraph_independent",
            "warmup": False}
     emit(run)
     load_start = clock()
@@ -62,29 +63,69 @@ def evaluate(corpus, cases, engine, *, configuration: dict, emit: Callable[[dict
         return summary
     load_seconds = clock() - load_start
     emit({"type": "model", "provider": "madlad", "load_seconds": load_seconds, **model_info})
+    # Stage all joint and independent generation before loading LaBSE.
+    # This avoids keeping both large models resident in the same process.
+    staged = {}
+    release_error = None
+    if window_translator is not None:
+        for case in cases:
+            t0 = clock()
+            prepared = error = None
+            try:
+                prepared = window_translator.prepare_document(case.source_paragraphs, case.source_lang,
+                                                               target_lang=case.target_lang)
+            except Exception as exc:
+                error = _error(exc)
+            staged[case.case_id] = (prepared, error, clock() - t0)
+        try:
+            engine.release()
+        except Exception as exc:
+            release_error = _error(exc)
+
     counts: dict[str, Counter] = {}
     succeeded = failed = 0
+    window_statuses, fallback_reasons = Counter(), Counter()
     for case in cases:
         t0 = clock()
         pair = f"{case.source_lang}->{case.target_lang}"
         counter = counts.setdefault(pair, Counter())
         outputs: list[str] = []
         paragraph_results: list[dict] = []
+        windows = []
         # Never pass reference, tags or review notes into the provider.
         try:
-            for i, paragraph in enumerate(case.source_paragraphs):
-                result = engine.translate_detailed(paragraph, case.source_lang, target_lang=case.target_lang)
+            if window_translator is not None:
+                prepared, staging_error, generation_seconds = staged[case.case_id]
+                if release_error or staging_error:
+                    raise RuntimeError(str(release_error or staging_error))
+                translated = window_translator.resolve_document(prepared, case.source_lang, target_lang=case.target_lang)
+            else:
+                generation_seconds = 0.0
+                translated = ((engine.translate_detailed(p, case.source_lang, target_lang=case.target_lang), None)
+                              for p in case.source_paragraphs)
+            for i, (result, window) in enumerate(translated):
+                if i >= len(case.source_paragraphs):
+                    raise ValueError("Too many translated paragraphs")
+                paragraph = case.source_paragraphs[i]
                 if (result.provider != "madlad" or result.model != configuration["model"]
                         or result.source_lang != case.source_lang or result.target_lang != case.target_lang
                         or result.source_text != paragraph):
                     raise ValueError("Unexpected provider, model, input or language pair")
                 if not isinstance(result.translation, str) or not result.translation.strip():
                     raise ValueError("Empty translation")
+                if window is not None and i == window["paragraph_indices"][0]:
+                    windows.append(window)
                 outputs.append(result.translation)
                 paragraph_results.append({"index": i, "translation": result.translation,
                                           "groups": [asdict(g) for g in result.groups]})
+            if len(outputs) != len(case.source_paragraphs):
+                raise ValueError("Missing translated paragraphs")
             record = {"status": "ok", "translation": "\n\n".join(outputs),
                       "translation_paragraphs": outputs, "paragraph_results": paragraph_results}
+            if window_translator is not None:
+                record["paragraph_windows"] = windows
+                window_statuses.update(w["status"] for w in windows)
+                fallback_reasons.update(w["reason"] for w in windows if w["status"] == "fallback")
             succeeded += 1
             counter["succeeded"] += 1
         except Exception as exc:
@@ -92,7 +133,7 @@ def evaluate(corpus, cases, engine, *, configuration: dict, emit: Callable[[dict
                       "paragraph_results": [], "completed_paragraphs": len(outputs), **_error(exc)}
             failed += 1
             counter["failed"] += 1
-        elapsed = clock() - t0
+        elapsed = clock() - t0 + generation_seconds
         counter["cases"] += 1
         emit({"type": "case", **corpus.row(case), "provider": "madlad", **record,
               "elapsed_seconds": elapsed})
@@ -101,6 +142,10 @@ def evaluate(corpus, cases, engine, *, configuration: dict, emit: Callable[[dict
                "load_seconds": load_seconds, "elapsed_seconds": clock() - start,
                "by_pair": {pair: {"cases": count["cases"], "succeeded": count["succeeded"], "failed": count["failed"]}
                            for pair, count in sorted(counts.items())}}
+    if window_translator is not None:
+        summary["paragraph_windows"] = {
+            "scope": "successful_cases_only", "statuses": dict(sorted(window_statuses.items())),
+            "fallback_reasons": dict(sorted(fallback_reasons.items()))}
     emit(summary)
     return summary
 
@@ -113,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target-lang", choices=LANGUAGES)
     parser.add_argument("--context", choices=("configured", "on", "off"), default="configured",
                         help="Override the existing JA-only context mode for this process")
+    parser.add_argument("--paragraph-context", action="store_true",
+                        help="Experimental two-paragraph generation (JA->RU/EN) with safe fallback")
     parser.add_argument("--allow-download", action="store_true", help="Allow missing model files to download")
     parser.add_argument("--output", type=Path, required=True, help="New report file, UTF-8 JSONL; never overwrite")
     args = parser.parse_args(argv)
@@ -138,13 +185,31 @@ def main(argv: list[str] | None = None) -> int:
         "python_version": sys.version.split()[0], "split": args.split,
         "source_lang": args.source_lang, "target_lang": args.target_lang,
     }
+    window_translator = None
+    if args.paragraph_context:
+        from app.providers.paragraph_window import ParagraphWindowTranslator, WINDOW_PAIRS
+        from app.nlp.alignment.labse import LabseEmbeddingProvider
+        if not settings.translation_context_enabled:
+            parser.error("--paragraph-context requires enabled sentence context")
+        if any((c.source_lang, c.target_lang) not in WINDOW_PAIRS for c in cases):
+            parser.error("--paragraph-context supports only JA->RU/EN; select --source-lang ja")
     engine = MadladTranslator(local_files_only=not args.allow_download)
+    if args.paragraph_context:
+        encoder = LabseEmbeddingProvider(settings.translation_alignment_model, device="cpu",
+                                        batch_size=settings.translation_alignment_batch_size,
+                                        local_files_only=not args.allow_download)
+        window_translator = ParagraphWindowTranslator(engine, encoder, model=settings.madlad_model)
+        configuration["paragraph_window"] = {**window_translator.configuration(),
+            "embedding_model": settings.translation_alignment_model, "embedding_device": "cpu",
+            "embedding_batch_size": settings.translation_alignment_batch_size,
+            "embedding_local_files_only": not args.allow_download,
+            "sentence_transformers_version": _version("sentence-transformers")}
     try:
         with args.output.open("x", encoding="utf-8", newline="\n") as file:
             def emit(row):
                 file.write(json.dumps(row, ensure_ascii=False) + "\n")
                 file.flush()
-            summary = evaluate(corpus, cases, engine, configuration=configuration, emit=emit)
+            summary = evaluate(corpus, cases, engine, configuration=configuration, emit=emit, window_translator=window_translator)
     except OSError as exc:
         parser.error(f"Cannot write report: {exc}")
     print(json.dumps({**summary, "output": str(args.output)}, ensure_ascii=False, indent=2))
