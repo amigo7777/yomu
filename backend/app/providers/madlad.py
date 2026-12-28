@@ -3,10 +3,11 @@ import logging
 import threading
 
 from ..config import settings
-from ..nlp import get_source_module, textcheck
+from ..nlp import get_source_module, segment_sentences, textcheck
+from ..nlp.context import ContextBudgetError
 from .context_input import contextual_spans
 from .languages import default_target, madlad_input, validate_pair
-from .result import TranslationResult, assemble, legacy_spans
+from .result import TranslationResult, WindowGeneration, assemble, legacy_spans
 from .word_batch import clean_batch, validate_words
 
 log = logging.getLogger(__name__)
@@ -14,6 +15,10 @@ log = logging.getLogger(__name__)
 
 class DegenerateOutput(RuntimeError):
     """Модель зациклилась, и повтор со штрафом за повторы не помог."""
+
+
+class IncompleteWindowOutput(DegenerateOutput):
+    """Joint generation reached its decoding cap or did not finish with EOS."""
 
 
 class MadladTranslator:
@@ -82,7 +87,17 @@ class MadladTranslator:
                     "quantization": quant if self._device == "cuda" and quant in ("8bit", "4bit") else "none",
                     "model_revision": getattr(config, "_commit_hash", None)}
 
-    def _run(self, text: str, beams: int, strict: bool = False, *, contextual: bool = False, target_lang: str = "ru") -> str:
+    def release(self) -> None:
+        """Release model references in the offline, process-local benchmark."""
+        import torch
+        with self._lock:
+            self._model = self._tok = None
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    def _run(self, text: str, beams: int, strict: bool = False, *, contextual: bool = False,
+             target_lang: str = "ru", require_complete: bool = False) -> str:
         import torch
 
         ids = self._tok(madlad_input(text, target_lang), return_tensors="pt",
@@ -95,25 +110,39 @@ class MadladTranslator:
             kwargs.update(no_repeat_ngram_size=3, repetition_penalty=1.2)
         with torch.no_grad():
             out = self._model.generate(input_ids=ids, **kwargs)
+        if require_complete:
+            # MADLAD/T5 generate includes the initial decoder-start token.
+            # Even forced EOS at the cap is not evidence of completeness.
+            sequence = out[0]
+            tokens = sequence.tolist() if hasattr(sequence, "tolist") else list(sequence)
+            eos = self._model.generation_config.eos_token_id
+            eos_ids = eos if isinstance(eos, (tuple, list)) else [eos]
+            if (len(tokens) <= 1 or len(tokens) - 1 >= kwargs["max_new_tokens"]
+                    or tokens[-1] not in eos_ids):
+                raise IncompleteWindowOutput("Joint generation did not finish before decoding cap")
         return self._tok.decode(out[0], skip_special_tokens=True)
 
-    def _safe_run(self, text: str, strict: bool = False, *, contextual: bool = False, target_lang: str = "ru") -> str:
+    def _safe_run(self, text: str, strict: bool = False, *, contextual: bool = False,
+                  target_lang: str = "ru", require_complete: bool = False) -> str:
         import torch
 
+        completion = {"require_complete": True} if require_complete else {}
         try:
-            return self._run(text, 4, strict, contextual=contextual, target_lang=target_lang)
+            return self._run(text, 4, strict, contextual=contextual, target_lang=target_lang, **completion)
         except torch.cuda.OutOfMemoryError:
             log.warning("Не хватило видеопамяти, повтор без beam search")
             gc.collect()
             torch.cuda.empty_cache()
-            return self._run(text, 1, strict, contextual=contextual, target_lang=target_lang)
+            return self._run(text, 1, strict, contextual=contextual, target_lang=target_lang, **completion)
 
-    def _sentence(self, text: str, *, contextual: bool = False, target_lang: str = "ru") -> str:
-        out = self._safe_run(text, contextual=contextual, target_lang=target_lang)
+    def _sentence(self, text: str, *, contextual: bool = False, target_lang: str = "ru",
+                  require_complete: bool = False) -> str:
+        completion = {"require_complete": True} if require_complete else {}
+        out = self._safe_run(text, contextual=contextual, target_lang=target_lang, **completion)
         if not textcheck.looks_degenerate(out, text):
             return out
         log.warning("MADLAD: подозрительный результат, повтор с ограничением повторов")
-        out = self._safe_run(text, strict=True, contextual=contextual, target_lang=target_lang)
+        out = self._safe_run(text, strict=True, contextual=contextual, target_lang=target_lang, **completion)
         if not textcheck.looks_degenerate(out, text):
             return out
         raise DegenerateOutput("MADLAD не смог сформировать корректный перевод после повторной попытки")
@@ -133,6 +162,26 @@ class MadladTranslator:
             else:
                 pairs = ((s, self._sentence(s.text, target_lang=target_lang)) for s in legacy_spans(text, lang))
             return assemble(text, lang, target_lang, self.name, settings.madlad_model, pairs)
+
+    def translate_paragraph_window(self, paragraphs: tuple[str, str], lang: str, *,
+                                   target_lang: str) -> WindowGeneration:
+        """Experimental joint generation; not called by Reader or regular translate."""
+        validate_pair(lang, target_lang)
+        if not settings.translation_context_enabled or not get_source_module(lang).contextual_translation:
+            raise ValueError("Paragraph window requires the existing context-enabled source language")
+        if len(paragraphs) != 2 or any(not p.strip() for p in paragraphs):
+            raise ValueError("Expected two nonempty paragraphs")
+        if sum(len(segment_sentences(p, lang)) for p in paragraphs) > settings.translation_context_max_sentences:
+            raise ContextBudgetError("Window exceeds sentence budget")
+        text = "\n\n".join(paragraphs)
+        with self._lock:
+            self._load()
+            count = len(self._tok(madlad_input(text, target_lang), truncation=False,
+                                  add_special_tokens=True).input_ids)
+            if count > settings.translation_context_max_tokens:
+                raise ContextBudgetError("Window exceeds token budget")
+            target = self._sentence(text, contextual=True, target_lang=target_lang, require_complete=True)
+        return WindowGeneration(text, target, lang, target_lang, self.name, settings.madlad_model, count)
 
     def translate_word(self, word: str, lang: str, context: str | None = None,
                        *, target_lang: str | None = None) -> str:
