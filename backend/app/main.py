@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import models  # noqa: F401  (регистрирует таблицы)
 from .config import settings
 from .db import Base, SessionLocal, engine
-from .routers import auth, books, context_lookup, dictionary, expressions, reprocess, translate, vocab
+from .routers import auth, books, context_lookup, dictionary, expressions, reprocess, study, translate, vocab
 from .storage import ensure_bucket
 from .providers import validate_translation_configuration
 
@@ -43,7 +43,7 @@ app.add_middleware(
 )
 
 for r in (auth.router, books.router, reprocess.router, dictionary.router,
-          context_lookup.router, expressions.router, translate.router, vocab.router):
+          context_lookup.router, expressions.router, translate.router, vocab.router, study.router):
     app.include_router(r, prefix="/api")
 
 
