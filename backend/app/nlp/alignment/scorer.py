@@ -46,12 +46,17 @@ class AlignmentScorer:
             dimension = len(v)
             self.vectors[text] = tuple(x/norm for x in v)
 
+    def cosine(self, i: int, j: int, a: int, b: int) -> float:
+        """Raw semantic similarity of two nonempty spans (not alignment cost)."""
+        s, t = self.spans[0, i, a], self.spans[1, j, b]
+        return max(-1., min(1., sum(x*y for x,y in zip(self.vectors[s], self.vectors[t]))))
+
     def cost(self, i: int, j: int, a: int, b: int) -> float:
         p = self.profile
         if not a or not b:
             return p.gap_cost * (a+b)
         s, t = self.spans[0, i, a], self.spans[1, j, b]
-        cosine = max(-1., min(1., sum(x*y for x,y in zip(self.vectors[s], self.vectors[t]))))
+        cosine = self.cosine(i, j, a, b)
         semantic = (1-cosine)/2
         ls, lt = len(re.sub(r"\s", "", s)), len(re.sub(r"\s", "", t))
         length = min(1., abs(math.log((lt+1e-6)/(p.length_ratio*ls+1e-6))))
