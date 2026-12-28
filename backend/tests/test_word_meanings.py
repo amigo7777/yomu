@@ -15,6 +15,7 @@ from app.main import app
 from app.nlp.dictionary_candidates import LexicalRecord, build_candidates
 from app.providers import FallbackTranslator
 from app.providers.madlad import MadladTranslator
+from app.providers.concurrency import InferenceBusy
 from app.providers.word_batch import clean_gloss
 from app.routers.dictionary import WordMeaningsIn
 from app.security import create_token
@@ -103,6 +104,16 @@ class WordMeaningsTests(unittest.TestCase):
             self.assertEqual(value["words"][1]["source"],"busy")
         finally:
             service._BATCH_SLOT.release()
+
+    def test_interactive_contention_keeps_completed_batches(self):
+        translator = Mock()
+        translator.translate_word_batch.side_effect = [("madlad", ["книга"] * 8), InferenceBusy("busy")]
+        missing = {f"word{i}": [{"source": None}] for i in range(10)}
+        with patch.object(service, "get_translator", return_value=translator):
+            service._fill_missing(self.db, missing, "en", "ru")
+        self.assertEqual([v[0]["source"] for v in missing.values()], ["madlad"] * 8 + ["busy"] * 2)
+        self.assertEqual(self.db.merge.call_count, 8)
+        self.db.commit.assert_called_once()
 
     def test_bounded_pages_and_partial_model_failure(self):
         # 34 unique lemmas without needing actual dictionary data.
