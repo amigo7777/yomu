@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 
 from .alignment.base import EmbeddingProvider
 from .alignment.scorer import AlignmentProfile, AlignmentScorer
@@ -32,6 +33,69 @@ class QualityProfile:
                 raise ValueError("Invalid quality-check budget")
 
 
+# Only single, balanced direct-speech quotes. Deliberately abstain on
+# nested/multiple quotes, titles without dialogue punctuation, and excerpts
+# spanning multiple segmented sentences.
+_QUOTE_MARKS = frozenset('「」『』«»“”„"')
+_QUOTE = re.compile(r'「[^「」]+」|『[^『』]+』|«[^«»]+»|“[^“”]+”|"[^"]+"')
+
+
+def _single_speech(text, sentences):
+    if sum(c in _QUOTE_MARKS for c in text) != 2:
+        return None
+    match = _QUOTE.search(text)
+    if not match:
+        return None
+    inner_start, inner_end = match.start() + 1, match.end() - 1
+    while inner_start < inner_end and text[inner_start].isspace():
+        inner_start += 1
+    while inner_end > inner_start and text[inner_end - 1].isspace():
+        inner_end -= 1
+    if not any(c.isalnum() for c in text[inner_start:inner_end]):
+        return None
+    for i, sentence in enumerate(sentences):
+        if not sentence.start <= match.start() < match.end() <= sentence.end:
+            continue
+        before = text[sentence.start:match.start()].strip()
+        after = text[match.end():sentence.end].strip()
+        if not before and all(c in ".。!?！？…" for c in after):
+            return i, span(text, inner_start, inner_end), True
+        if (any(c.isalnum() for c in before + after)
+                and (before.endswith((":", "：", "—", "–", ",", "，"))
+                     or after.startswith((",", "，", "、", "—", "–", "-", "と", "って")))):
+            return i, span(text, inner_start, inner_end), False
+    return None
+
+
+def _refine_speech_coverage(scores, query_speech, candidate_speech, candidates, provider, threshold):
+    """Retry a weak standalone utterance against the opposing embedded quote.
+
+    Preserve sentence-level evidence and leave every other sentence check
+    unchanged. This is semantic support, not a confirmed dialogue alignment.
+    """
+    if not query_speech or not candidate_speech:
+        return
+    i, query_span, standalone = query_speech
+    j, opposing_span, opposing_standalone = candidate_speech
+    if not standalone or opposing_standalone or scores[i]["supported"]:
+        return
+    scorer = AlignmentScorer(provider, [query_span["text"]], [opposing_span["text"]],
+                             1, AlignmentProfile())
+    similarity = scorer.cosine(0, 0, 1, 1)
+    score = scores[i]
+    score["quoted_speech_probe"] = {
+        "query_span": query_span, "opposing_span": opposing_span,
+        "opposing_index": candidates[j].index, "similarity": similarity,
+    }
+    if similarity >= threshold:
+        score.update(match_type="quoted_speech", sentence_similarity=score["similarity"],
+                     sentence_best_opposing_span=score["best_opposing_span"],
+                     sentence_best_opposing_indices=score["best_opposing_indices"],
+                     query_evidence_span=query_span, best_opposing_span=opposing_span,
+                     best_opposing_indices=[candidates[j].index], similarity=similarity,
+                     supported=True)
+
+
 def _best_coverage(source, target, source_lang, target_lang, provider, profile):
     ss, ts = _sentences(source, source_lang), _sentences(target, target_lang)
     if not ss or not ts:
@@ -42,6 +106,7 @@ def _best_coverage(source, target, source_lang, target_lang, provider, profile):
                              profile.max_group_size, AlignmentProfile())
     flags = []
     coverage = {}
+    source_speech, target_speech = _single_speech(source, ss), _single_speech(target, ts)
     for reverse, query, candidates, query_text, candidate_text in (
         (False, ss, ts, source, target), (True, ts, ss, target, source),
     ):
@@ -64,11 +129,17 @@ def _best_coverage(source, target, source_lang, target_lang, provider, profile):
             scores.append({"sentence_index": sentence.index, "sentence": query_span,
                            "best_opposing_span": best_span, "best_opposing_indices": [s.index for s in opposing],
                            "similarity": similarity, "supported": supported})
-            if not supported:
+        query_speech, candidate_speech = ((target_speech, source_speech) if reverse
+                                          else (source_speech, target_speech))
+        _refine_speech_coverage(scores, query_speech, candidate_speech, candidates,
+                                provider, profile.similarity_threshold)
+        for score in scores:
+            if not score["supported"]:
+                query_span, best_span = score["sentence"], score["best_opposing_span"]
                 flags.append(flag("possible_addition" if reverse else "possible_omission",
                                   [best_span] if reverse else [query_span],
                                   [query_span] if reverse else [best_span],
-                                  best_similarity=similarity, threshold=profile.similarity_threshold,
+                                  best_similarity=score["similarity"], threshold=profile.similarity_threshold,
                                   query_side=side, opposing_span_is_best_candidate_not_confirmed_match=True))
         coverage[side] = scores
     return {"status": "completed", "similarity_threshold": profile.similarity_threshold,

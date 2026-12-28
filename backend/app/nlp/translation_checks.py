@@ -15,6 +15,11 @@ _NEGATION = {
     "ru": re.compile(r"\b(?:не|нет|ни|никогда|никто|ничто|ничего|нельзя|никак|никому|никого)\b", re.I),
     "en": re.compile(r"\b(?:not|no|never|nobody|nothing|neither|nor|none|nowhere)\b|\b\w+n['’]t\b", re.I),
 }
+# Unambiguous negative replies, not the affirmative うん or hesitation うーん.
+_JA_NEGATIVE_REPLY = re.compile(
+    r'(?:^|[「『“"«。！？!?\r\n])\s*(?P<reply>ううん|いいえ|ウウン|イイエ)'
+    r'(?=\s*(?:$|[、，,。｡！？!?」』”"»…]))'
+)
 _SOURCE_SCRIPT = {
     "ja": re.compile(r"[\u3041-\u30ff\u3400-\u9fff]{2,}"),
     "ko": re.compile(r"[\uac00-\ud7a3]{2,}"),
@@ -92,6 +97,14 @@ def _negation_spans(text: str, lang: str) -> list[dict]:
             if found:
                 result.append(span(text, offset, offset + len(surface)))
         offset += len(surface)
+    if lang == "ja":
+        # Match only complete replies at utterance boundaries. UniDic can
+        # split katakana イイエ, so exact surface evidence is used here.
+        for match in _JA_NEGATIVE_REPLY.finditer(text):
+            start, end = match.span("reply")
+            if not any(start < item["end"] and item["start"] < end for item in result):
+                result.append(span(text, start, end))
+        result.sort(key=lambda item: item["start"])
     return result
 
 

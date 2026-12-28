@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.nlp.translation_checks import numeric_check, negation_check, script_check
 
@@ -40,6 +40,21 @@ class LexicalCheckTests(unittest.TestCase):
                              "来なかった")
         with patch("app.nlp.translation_checks.analyze", return_value=positive):
             self.assertEqual(negation_check("少ない", "Мало", "ja", "ru")[1], [])
+
+    def test_japanese_negative_reply_has_exact_offsets(self):
+        for reply in ("ううん", "いいえ", "ウウン", "イイエ"):
+            with self.subTest(reply=reply):
+                source = f"「{reply}、待ってる。」"
+                status, flags = negation_check(source, "Нет, я буду ждать.", "ja", "ru")
+                self.assertEqual(flags, [])
+                self.assertEqual(status["source_markers"], 1)
+                _, flags = negation_check(source, "Я буду ждать.", "ja", "ru")
+                self.assertEqual(flags[0]["source_spans"], [
+                    {"start": 1, "end": 1 + len(reply), "text": reply}])
+        for hesitation in ("うーん", "うん"):
+            with self.subTest(hesitation=hesitation):
+                self.assertEqual(negation_check(f"「{hesitation}、待ってる。」",
+                                               "Я буду ждать.", "ja", "ru")[1], [])
 
     def test_source_copy_and_residue_not_generic_target_script(self):
         self.assertEqual(script_check("猫が眠っている。", "猫が眠っている。", "ja")[0]["kind"], "possible_source_copy")
@@ -140,6 +155,87 @@ class CompletenessTests(unittest.TestCase):
                 self.assertEqual(negation_check(negative, "Он пришёл.", source_lang, "ru")[1][0]["kind"],
                                  "negation_marker_mismatch")
                 self.assertEqual(negation_check(positive, "Мало.", source_lang, "ru")[1], [])
+
+
+class QuoteCoverageTests(unittest.TestCase):
+    # Reproduce the reported sentence-level mismatch without a model download.
+    speech = "「ううん、待ってる。」"
+    narration = "妹の美咲はそう答えて、冷めたお茶を一口飲んだ。"
+    translation = '"Нет, я буду ждать", - ответила моя сестра Мисаки и выпила глоток холодного чая.'
+
+    def check(self, translation=None, quote_vector=(1, 0, 0), narration_vector=(0, 1, 0),
+              reverse=False):
+        from app.nlp.translation_quality import TranslationQualityChecker
+        translation = translation or self.translation
+        source = self.speech + self.narration
+        # The complete target sentence is below threshold for the short
+        # utterance alone, but supports the narration and the combined source.
+        vectors = {
+            self.speech: (1, 0, 0),
+            self.narration: narration_vector,
+            self.speech + " " + self.narration: (0.51, 0.75, 0.42),
+            translation: (0.51, 0.75, 0.42),
+            "ううん、待ってる。": (1, 0, 0),
+            "Нет, я буду ждать": quote_vector,
+            "Нет, я уйду": quote_vector,
+        }
+        def encode(texts):
+            return [vectors[t] for t in texts]
+        provider = Mock()
+        provider.encode.side_effect = encode
+        checker = TranslationQualityChecker(provider)
+        result = (checker.check(translation, source, "ru", "ja") if reverse
+                  else checker.check(source, translation, "ja", "ru"))
+        return result, provider
+
+    def test_quoted_reply_embedded_in_narration(self):
+        result, provider = self.check()
+        self.assertEqual(result["status"], "no_flags")
+        evidence = result["checks"]["semantic"]["coverage"]["source"][0]
+        self.assertEqual(evidence["match_type"], "quoted_speech")
+        self.assertLess(evidence["sentence_similarity"], .55)
+        self.assertGreaterEqual(evidence["similarity"], .55)
+        for text, key in [(self.speech + self.narration, "query_evidence_span"),
+                          (self.translation, "best_opposing_span")]:
+            item = evidence[key]
+            self.assertEqual(text[item["start"]:item["end"]], item["text"])
+        self.assertEqual(evidence["best_opposing_span"]["text"], "Нет, я буду ждать")
+        self.assertEqual(evidence["sentence_best_opposing_span"]["text"], self.translation)
+        self.assertEqual(provider.encode.call_count, 2)
+
+    def test_different_quote_still_flagged(self):
+        result, _ = self.check(translation='"Нет, я уйду", - ответила моя сестра Мисаки.',
+                               quote_vector=(0, 0, 1))
+        self.assertIn("possible_omission", [f["kind"] for f in result["flags"]])
+        evidence = result["checks"]["semantic"]["coverage"]["source"][0]
+        self.assertFalse(evidence["supported"])
+        self.assertLess(evidence["quoted_speech_probe"]["similarity"], .55)
+
+    def test_narration_still_checked(self):
+        result, _ = self.check(narration_vector=(0, 0, 1))
+        self.assertEqual([f["kind"] for f in result["flags"]], ["possible_omission"])
+        self.assertEqual(result["flags"][0]["source_spans"][0]["text"], self.narration)
+
+    def test_no_quote_no_refinement(self):
+        result, provider = self.check(translation="Нет, я буду ждать, ответила сестра.")
+        self.assertIn("possible_omission", [f["kind"] for f in result["flags"]])
+        self.assertEqual(provider.encode.call_count, 1)
+
+    def test_nested_or_multiple_quotes_no_refinement(self):
+        for translation in ('"Нет, я буду ждать", - ответила сестра «Мисаки».',
+                            '«Нет, „я буду ждать“», - ответила сестра.',
+                            '"Нет, я буду ждать" было названием книги.'):
+            with self.subTest(translation=translation):
+                result, provider = self.check(translation=translation)
+                self.assertIn("possible_omission", [f["kind"] for f in result["flags"]])
+                self.assertEqual(provider.encode.call_count, 1)
+
+    def test_reverse_direction(self):
+        result, _ = self.check(reverse=True)
+        self.assertEqual(result["status"], "no_flags")
+        evidence = result["checks"]["semantic"]["coverage"]["target"][0]
+        self.assertEqual(evidence["match_type"], "quoted_speech")
+        self.assertEqual(evidence["best_opposing_span"]["text"], "Нет, я буду ждать")
 
 
 class ProvenanceTests(unittest.TestCase):
