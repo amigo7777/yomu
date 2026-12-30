@@ -8,6 +8,7 @@ def article(surface: str | None, lemma: str | None, pos: str) -> dict | None:
     base = (lemma or surface or "").casefold()
     if form in ("a", "an") and base in ("a", "an"):
         return {
+            "reference_id": "article:a",
             "title": f"{form} — неопределённый артикль",
             "explanation": "Употребляется перед исчисляемым существительным в единственном числе, когда речь идёт об одном из предметов, а не об уже определённом предмете. A ставится перед согласным звуком, an — перед гласным звуком. Обычно отдельно не переводится.",
             "examples": [{"src": "I bought a book.", "ru": "Я купил книгу."},
@@ -17,6 +18,7 @@ def article(surface: str | None, lemma: str | None, pos: str) -> dict | None:
         }
     if form == "the" and base == "the":
         return {
+            "reference_id": "article:the",
             "title": "the — определённый артикль",
             "explanation": "Указывает на конкретный предмет или предметы, которые можно определить из ситуации или предыдущего текста. Употребляется с существительными в единственном и множественном числе, а также с неисчисляемыми существительными. Обычно отдельно не переводится.",
             "examples": [{"src": "The book is interesting.", "ru": "Книга интересная."},
