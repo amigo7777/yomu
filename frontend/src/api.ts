@@ -149,12 +149,22 @@ export type ContextLookupOut = {
   } | null;
 };
 export type GrammarView = {
+  reference_id?: string;
   title: string;
   explanation: string;
   examples: { src: string; ru: string }[];
   level: string | null;
   kind: string;
 };
+export type GrammarEntry = GrammarView & {
+  reference_id: string;
+  aliases: string[];
+  pattern_ids: string[];
+  source: string;
+  review_status: string;
+  forms?: { label: string; plain: string; polite: string }[] | null;
+};
+export type GrammarCatalog = { lang: Lang; explanation_lang: "ru"; entries: GrammarEntry[] };
 export type KanjiView = {
   literal: string;
   meanings_en: string[];
@@ -314,6 +324,8 @@ export const api = {
   paragraphs: (id: number, offset: number, limit: number) =>
     request<Para[]>(`/books/${id}/paragraphs?offset=${offset}&limit=${limit}`),
 
+  grammarCatalog: (lang: Lang, signal?: AbortSignal) =>
+    request<GrammarCatalog>("/grammar?" + new URLSearchParams({ lang }), { signal }),
   dictionarySources: () => request<DictionarySource[]>("/dictionary/sources"),
   lookup: (lang: Lang, token: Token, context: string, targetLang: TargetLang = lang === "ru" ? "en" : "ru", signal?: AbortSignal) =>
     request<LookupCard>("/lookup", { method: "POST", ...json({ lang, token, context: Array.from(context).slice(0, 400).join(""), target_lang: targetLang }), signal }),

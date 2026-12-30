@@ -11,6 +11,7 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import DictEntry, TranslationCache, User
 from ..nlp import grammar, levels
+from ..nlp.grammar_patterns import RULE_VERSION as JA_GRAMMAR_VERSION
 from ..nlp.alignment.service import alignment_requested, try_alignment
 from ..providers import get_translator
 from ..providers.cache_key import translation_cache_key
@@ -84,6 +85,8 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
         if source_module.grammar is not None:
             result["grammar_patterns"] = source_module.grammar(tokens)
             result["grammar_offset_encoding"] = "unicode_codepoint"
+            if body.lang == "ja":
+                result["grammar_rule_version"] = JA_GRAMMAR_VERSION
         # word_levels may have opened a new read transaction.
         db.rollback()
         translator = get_translator()
@@ -108,6 +111,12 @@ def translate(body: TranslateIn, db: Session = Depends(get_db), user: User = Dep
                        cacheable=lambda value: not align or value.get("alignment") is not None,
                        admissible=lambda value: isinstance(value, dict) and value.get("source") in LOCAL_PROVIDERS
                        and isinstance(value.get("translation"), str) and bool(value["translation"].strip()))
+        # Cached translations predate the new Japanese forms. Refresh just
+        # the lightweight rules on old rows, preserving MT and alignment.
+        # Do not mutate the shared cached dict or force another model call.
+        if body.lang == "ja" and value.get("grammar_rule_version") != JA_GRAMMAR_VERSION:
+            value = {**value, "grammar_patterns": source_module.grammar(nlp.analyze("ja", text)),
+                     "grammar_offset_encoding": "unicode_codepoint", "grammar_rule_version": JA_GRAMMAR_VERSION}
         if body.lang == "ko" and isinstance(value.get("words"), list):
             value = {**value, "words": grammar.correct_cached_ko_words(value["words"])}
         # Add requested language metadata on every response.

@@ -192,3 +192,37 @@ summary { cursor: pointer; font-weight: 600; }
 .speech-voices { gap: 1rem; }
 .speech-voice { display: grid; gap: .5rem; border-top: 1px solid var(--rule); padding-top: .75rem; min-width: 0; }
 .speech-voice .tts-row { align-items: center; justify-content: space-between; }
+
+/* Grammar reference — shared language and local TTS controls. */
+.grammar-page { max-width: 70rem; gap: 1.15rem; }
+.grammar-page p { margin: 0; overflow-wrap: anywhere; }
+.grammar-language { max-width: 20rem; }
+.grammar-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }
+.grammar-filters input, .grammar-filters select { min-width: 0; width: 100%; }
+.grammar-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: start; gap: 1rem; }
+.grammar-catalog { display: grid; gap: .5rem; min-width: 0; }
+.grammar-list, .grammar-examples { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.grammar-link { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem;
+  padding: .65rem .8rem; text-decoration: none; color: var(--ink); background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 6px; overflow-wrap: anywhere; }
+.grammar-link:hover, .grammar-link.on { background: var(--mark); border-color: var(--accent); }
+.grammar-link .badge { flex-shrink: 0; }
+.grammar-detail { min-width: 0; position: sticky; top: .8rem; }
+.grammar-lesson { gap: .8rem; }
+.grammar-lesson-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .4rem; }
+.grammar-lesson-heading h3 { font-size: 1.18rem; margin: 0; overflow-wrap: anywhere; }
+.grammar-forms { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: .9rem; }
+.grammar-forms caption { text-align: left; font-weight: 600; padding-bottom: .5rem; }
+.grammar-forms th, .grammar-forms td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); padding: .5rem .3rem; overflow-wrap: anywhere; }
+.grammar-forms th[scope="row"] { font-weight: 500; }
+.grammar-examples li { display: grid; gap: .3rem; padding: .7rem 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.grammar-example-text { font-family: var(--read); font-size: 1.17rem; }
+.grammar-reader-link { display: block; margin-top: .2rem; }
+.topbar { flex-wrap: wrap; gap: .5rem; }
+.topbar nav { flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .grammar-filters { grid-template-columns: 1fr 1fr; }
+  .grammar-filters label:first-child { grid-column: 1 / -1; }
+  .grammar-layout { grid-template-columns: 1fr; }
+  .grammar-detail { grid-row: 1; position: static; }
+}

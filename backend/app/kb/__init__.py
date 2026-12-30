@@ -42,6 +42,7 @@ def _is_function_pos(lang: str, pos: str) -> bool:
 
 def _grammar_view(row: GrammarItem) -> dict:
     return {
+        "reference_id": f"item:{row.key}",
         "title": row.title, "explanation": row.explanation, "examples": row.examples or [],
         "level": row.level, "kind": row.kind,
     }

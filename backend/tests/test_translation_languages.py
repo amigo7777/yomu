@@ -271,6 +271,26 @@ class TranslationLanguageApiTests(unittest.TestCase):
         old = self.db.rows[hashlib.sha256(old_key.encode()).hexdigest()]
         self.assertNotIn("target_lang", old.value)
 
+    def test_stale_japanese_grammar_refreshes_without_translating_again(self):
+        from app.nlp.ja import analyze
+        text = "本を読んでいませんでした。"
+        key = translation_cache_key(text, "ja", False, "ru") + ":ja-nlp-v2:grammar-v1"
+        old = {"source": "madlad", "translation": "Я не читал книгу.", "words": [],
+               "grammar_patterns": [], "alignment": {"preserved": True}}
+        self.db.rows[hashlib.sha256(key.encode()).hexdigest()] = Mock(value=old)
+        route.nlp.analyze.side_effect = lambda lang, source: analyze(source)
+        result = self.request(text=text)
+        self.assertEqual(result["translation"], old["translation"])
+        self.assertEqual(result["alignment"], old["alignment"])
+        self.assertEqual(result["grammar_rule_version"], 2)
+        self.assertEqual([(g["id"], g["surface"]) for g in result["grammar_patterns"]],
+                         [("aspect_past_negative", "でいませんでした")])
+        self.assertEqual(old["grammar_patterns"], [])
+        self.assertNotIn("grammar_rule_version", old)
+        route.get_translator.assert_not_called()
+        route.try_alignment.assert_not_called()
+        self.assertEqual(len(self.db.rows), 1)
+
     def test_wrong_result_pair_not_cached(self):
         self.translator.translate_detailed.side_effect = None
         self.translator.translate_detailed.return_value = assemble("猫。", "ja", "ru", "madlad", "test",
