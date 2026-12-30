@@ -25,7 +25,7 @@ from app.security import create_token
 STAMP = datetime.now(timezone.utc) + timedelta(days=1)
 
 
-class StudyTests(unittest.TestCase):
+class StudyFixture(unittest.TestCase):
     def setUp(self):
         pg_url = os.environ.get("YOMU_TEST_VOCAB_POSTGRES_URL")
         if pg_url:
@@ -94,6 +94,8 @@ class StudyTests(unittest.TestCase):
                 "review_token": card["review_token"], "rating": rating, **overrides}
         return self.client.post("/api/study/review", json=body, headers=self.headers[user])
 
+
+class StudyTests(StudyFixture):
     def test_auto_cards_language_target_context_and_eligibility(self):
         self.save()
         self.save(target_lang="en", translation_lang="en", translation="hand", context="手が痛い。")
