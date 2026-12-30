@@ -93,3 +93,11 @@ The automated tests exercise voice filtering, playback text, settings,
 cancellation and UI state with synthetic speech voices, not actual audio or
 native speaker perception. Manual listening on the target browser/OS is
 necessary before treating pronunciation quality as verified.
+
+## Deferred roadmap improvement
+
+After the core roadmap, evaluate a separate neural/server TTS provider for
+consistent pronunciation across devices, verify commercial-use model/data
+licenses and resource costs, then design opt-in provider selection and
+audio caching. Do not silently use cloud voices. No new model is introduced
+by stage 9.5; mobile listening checks on actual Android/iOS remain open.
