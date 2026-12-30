@@ -13,6 +13,7 @@ import WordBreakdown from "./WordBreakdown";
 import { ExpressionLookup } from "./ExpressionList";
 import { SpeechButton, useSpeechManager } from "../tts/SpeechUi";
 import { spokenWord } from "../tts/speech";
+import { grammarUrl } from "../grammarReference";
 
 const PAGE = 30;
 type Sel = { pi: number; ti: number };
@@ -67,10 +68,16 @@ const TRUST_LABEL: Record<LookupCard["trust"], string> = {
   auto: "Автоматически, возможна неточность",
 };
 
+function GrammarLink({ lang, id }: { lang: Lang; id: string }) {
+  return <Link className="small grammar-reader-link" to={grammarUrl(lang, id)}
+    target="_blank" rel="noopener noreferrer" title="Откроется в новой вкладке">Открыть в справочнике ↗</Link>;
+}
+
 function GrammarBlock({ g, lang }: { g: GrammarView; lang: Lang }) {
   return (
     <>
       <p className="explain">{g.explanation}</p>
+      {g.reference_id && <GrammarLink lang={lang} id={g.reference_id}/>}
       {g.examples.length > 0 && (
         <ul className="examples">
           {g.examples.map((ex, i) => (
@@ -351,6 +358,7 @@ function TranslationCard(props: {
                         <b lang={lang}>{g.surface}</b>
                         {(lang === "en" || lang === "ru") && <div lang={lang} className="small">{g.pattern}</div>}
                         <div>{g.meaning}</div>
+                        <GrammarLink lang={lang} id={"pattern:" + g.id}/>
                       </li>
                     ))}
                   </ul>
