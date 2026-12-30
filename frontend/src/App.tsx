@@ -5,13 +5,15 @@ import Login from "./pages/Login";
 import Reader from "./pages/Reader";
 import Vocab from "./pages/Vocab";
 import Study from "./pages/Study";
+import Speech from "./pages/Speech";
+import { SpeechProvider } from "./tts/SpeechUi";
 
 function Shell() {
   const { email, loading, signOut } = useAuth();
   if (loading) return <p className="center-note">Загрузка…</p>;
   if (!email) return <Navigate to="/login" replace />;
   return (
-    <>
+    <SpeechProvider>
       <header className="topbar">
         <Link to="/" className="brand" aria-label="Yomu — на главную">
           <span lang="ja">読む</span> Yomu
@@ -20,13 +22,14 @@ function Shell() {
           <Link to="/">Библиотека</Link>
           <Link to="/vocab">Мой словарь</Link>
           <Link to="/study">Повторение</Link>
+          <Link to="/speech">Озвучивание</Link>
           <button className="linklike" onClick={signOut} title={email}>
             Выйти
           </button>
         </nav>
       </header>
       <Outlet />
-    </>
+    </SpeechProvider>
   );
 }
 
@@ -39,6 +42,7 @@ export default function App() {
         <Route path="/books/:id" element={<Reader />} />
         <Route path="/vocab" element={<Vocab />} />
         <Route path="/study" element={<Study />} />
+        <Route path="/speech" element={<Speech />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

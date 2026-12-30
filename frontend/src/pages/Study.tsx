@@ -3,6 +3,9 @@ import { Link } from "react-router-dom";
 import { api, ApiError, errMsg, Lang, LANG_NAME, StudyQueue, StudyRating,
   TargetLang, TARGET_LANG_NAME, TARGET_LANGS } from "../api";
 
+import { SpeechButton, useSpeechManager } from "../tts/SpeechUi";
+import { spokenWord } from "../tts/speech";
+
 const ALL_TARGETS = Array.from(new Set(Object.values(TARGET_LANGS).flat()));
 const RATINGS: { rating: StudyRating; label: string }[] = [
   { rating: "again", label: "Не помню" }, { rating: "hard", label: "Трудно" },
@@ -14,6 +17,7 @@ function localDate(iso: string) {
 }
 
 export default function Study() {
+  const speech = useSpeechManager();
   const [lang, setLang] = useState<Lang | "all">("all");
   const [target, setTarget] = useState<TargetLang | "all">("all");
   const [queue, setQueue] = useState<StudyQueue | null>(null);
@@ -39,6 +43,7 @@ export default function Study() {
   }, [lang, target, refresh]);
 
   function reload() {
+    speech.stop();
     setQueue(null);
     setRevealed(false);
     setError("");
@@ -64,6 +69,7 @@ export default function Study() {
     const card = queue?.card;
     if (!card || !revealed || pending.current) return;
     pending.current = true;
+    speech.stop();
     setBusy(true);
     setError("");
     try {
@@ -125,10 +131,16 @@ export default function Study() {
         <div className="study-question">
           <div className="study-word" lang={card.lang}>{card.word}</div>
           {card.surface !== card.word && <div className="muted small">В тексте: <span lang={card.lang}>{card.surface}</span></div>}
+          <div className="tts-row study-speech">
+            <SpeechButton lang={card.lang} text={spokenWord(card.lang, card.word, card.surface, card.reading)}
+              label="Озвучить слово" scope={card.review_token} disabled={busy} />
+          </div>
         </div>
         {card.context && <div className="study-context">
           <span className="muted small">{card.book_id !== null ? "Контекст из книги" : "Сохранённый контекст"}</span>
           <p lang={card.lang}>{card.context}</p>
+          <SpeechButton lang={card.lang} text={card.context} label="Озвучить контекст"
+            scope={card.review_token} disabled={busy} />
         </div>}
         {!revealed ? <button className="btn primary" onClick={() => setRevealed(true)}>Показать ответ</button> : <>
           <div className="study-answer">
