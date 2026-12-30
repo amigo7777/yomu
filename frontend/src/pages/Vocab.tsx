@@ -2,8 +2,18 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errMsg, Lang, LANG_NAME, TargetLang, TARGET_LANG_NAME, TARGET_LANGS, VocabItem, VocabTranslation } from "../api";
 
+import { SpeechButton } from "../tts/SpeechUi";
+import { spokenWord } from "../tts/speech";
+
 const TRUST_LABEL = { curated: "Справочник", dictionary: "Словарь", auto: "Автоматически, возможна неточность" };
 const ALL_TARGETS = Array.from(new Set(Object.values(TARGET_LANGS).flat()));
+
+function vocabSpeech(item: VocabItem): string {
+  const readings = new Set(item.translations
+    .filter(value => value.surface === item.word && value.reading)
+    .map(value => spokenWord(item.lang, item.word, value.surface, value.reading)));
+  return readings.size === 1 ? [...readings][0] : item.word;
+}
 
 function Value({ value, lang, busy, onRemove }: {
   value: VocabTranslation; lang: Lang; busy: boolean; onRemove: () => void;
@@ -20,7 +30,10 @@ function Value({ value, lang, busy, onRemove }: {
     {value.translation ? <div className="vocab-translation" lang={value.translation_lang ?? ""}>{value.translation}</div>
       : <div className="muted small">Без перевода</div>}
     {value.reading && value.reading !== value.surface && <div className="muted small">Чтение: {value.reading}</div>}
-    {value.context && <div className="muted small vocab-context" lang={lang}>{value.context}</div>}
+    {value.context && <div className="vocab-context-block">
+      <div className="muted small vocab-context" lang={lang}>{value.context}</div>
+      <SpeechButton lang={lang} text={value.context} label="Озвучить контекст" disabled={busy} />
+    </div>}
     {value.book_id !== null && <Link className="small" to={`/books/${value.book_id}`}>Открыть книгу</Link>}
   </div>;
 }
@@ -115,6 +128,8 @@ export default function Vocab() {
                 <div>
                   <span className="vocab-word" lang={v.lang}>{v.word}</span>
                   <span className="muted small"> · {LANG_NAME[v.lang]}</span>
+                  <SpeechButton lang={v.lang} text={vocabSpeech(v)} label={`Озвучить слово ${v.word}`} compact disabled={busy !== null}
+                    scope={target} />
                 </div>
                 <button className="btn ghost small" disabled={busy !== null}
                   onClick={() => remove(v.id)} aria-label={`Удалить слово ${v.word}`}>Удалить слово</button>

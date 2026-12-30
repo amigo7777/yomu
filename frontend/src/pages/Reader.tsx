@@ -11,6 +11,8 @@ import {
 import { ContextMatch, Highlight, type ContextState } from "./ContextMatch";
 import WordBreakdown from "./WordBreakdown";
 import { ExpressionLookup } from "./ExpressionList";
+import { SpeechButton, useSpeechManager } from "../tts/SpeechUi";
+import { spokenWord } from "../tts/speech";
 
 const PAGE = 30;
 type Sel = { pi: number; ti: number };
@@ -124,6 +126,8 @@ function WordCard(props: {
   onContext: (() => void) | null;
   contextBusy: boolean;
   expression: ExpressionLookupIn | null;
+  speechSentence: string | null;
+  speechScope: string;
 }) {
   const { tok, lang, card, targetLang, lookupErr, saved, saving, onSave, onSentence, onParagraph, onContext, contextBusy } = props;
   const reading = card?.reading ?? (lang === "ja" ? tok.r : tok.ro);
@@ -150,6 +154,12 @@ function WordCard(props: {
         )}
       </div>
       {lang === "ja" && tok.ro && <div className="muted">{tok.ro}</div>}
+      <div className="tts-row">
+        <SpeechButton lang={lang} text={spokenWord(lang, tok.s, tok.s, tok.r)}
+          label="Озвучить слово" scope={props.speechScope} />
+        {props.speechSentence && <SpeechButton lang={lang} text={props.speechSentence}
+          label="Озвучить предложение" scope={props.speechScope} />}
+      </div>
       <div className="facts">
         {card && <span className="kind-badge">{KIND_LABEL[card.kind]}</span>}
         {card && card.source && <span className={"trust " + card.trust}>{TRUST_LABEL[card.trust]}</span>}
@@ -301,6 +311,8 @@ function TranslationCard(props: {
         <button className="linklike" onClick={onClose} aria-label="Закрыть перевод">Закрыть</button>
       </div>
       <p className="orig" lang={lang}><Highlight text={req.text} range={sourceRange} className="context-source" /></p>
+      <SpeechButton lang={lang} text={req.text} label="Озвучить оригинал"
+        scope={JSON.stringify([req.origin, req.targetLang, req.label])} />
       {loading && <p className="muted">Перевожу…</p>}
       {err && <p className="error">{err}</p>}
       {!tr && context && <ContextMatch state={context} busy={contextBusy} onRetry={onRetry} onClear={onClear} />}
@@ -360,6 +372,7 @@ export default function Reader() {
 }
 
 function ReaderBook({ id }: { id: string }) {
+  const speech = useSpeechManager();
   const [book, setBook] = useState<Book | null>(null);
   const [paras, setParas] = useState<Para[]>([]);
   const [done, setDone] = useState(false);
@@ -610,6 +623,7 @@ function ReaderBook({ id }: { id: string }) {
 
   function changeTargetLanguage(next: TargetLang) {
     if (!book || next === targetLang || !TARGET_LANGS[book.lang].includes(next)) return;
+    speech.stop();
     setCard(null);
     setLookupErr("");
     setTargetLang(next);
@@ -672,6 +686,7 @@ function ReaderBook({ id }: { id: string }) {
     if (el) {
       const next = { pi: Number(el.dataset.pi), ti: Number(el.dataset.ti) };
       if (sel?.pi !== next.pi || sel.ti !== next.ti) {
+        speech.stop();
         clearContext();
         setCard(null);
         setLookupErr("");
@@ -800,6 +815,8 @@ function ReaderBook({ id }: { id: string }) {
             onContext={word && targetLang !== "ja" && targetLang !== "ko" ? () => void runContext(word) : null}
             contextBusy={contextBusy}
             expression={word ? expressionInput(paras[sel.pi], word, book.lang, targetLang) : null}
+            speechSentence={word ? sentenceRequest(paras[sel.pi], word, book.lang, targetLang)?.text ?? null : null}
+            speechScope={JSON.stringify([sel.pi, sel.ti, targetLang])}
           />
         )}
         {context && !contextForTranslation && (

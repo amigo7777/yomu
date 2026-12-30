@@ -18,6 +18,7 @@ export function createBrowserProvider(win: Window & typeof globalThis): SpeechPr
         id: nativeId(v), name: v.name, lang: v.lang, isDefault: v.default,
       } satisfies Voice])).values()],
       onVoicesChanged(listener) {
+        if (typeof synth.addEventListener !== "function" || typeof synth.removeEventListener !== "function") return () => {};
         synth.addEventListener("voiceschanged", listener);
         return () => synth.removeEventListener("voiceschanged", listener);
       },

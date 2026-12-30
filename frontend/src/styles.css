@@ -172,3 +172,23 @@ summary { cursor: pointer; font-weight: 600; }
   .topbar { flex-wrap: wrap; gap: .5rem; }
   .topbar nav { flex-wrap: wrap; gap: .65rem; }
 }
+
+/* Device-local text-to-speech */
+.tts-row { display: flex; align-items: flex-start; gap: .5rem; flex-wrap: wrap; }
+.tts-control { display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; gap: .25rem; }
+.tts-button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 2rem; }
+.tts-button.tts-active { color: var(--accent-ink); background: var(--accent); }
+.tts-error { max-width: 100%; overflow-wrap: anywhere; }
+.vocab-entry-heading > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.vocab-context-block { display: grid; gap: .35rem; }
+.study-speech { justify-content: center; margin-top: .75rem; }
+.study-context .tts-control { margin-top: .5rem; }
+.speech-page { max-width: 46rem; gap: 1.15rem; }
+.speech-page p, .speech-page h3 { margin: 0; }
+.speech-page select { width: 100%; min-width: 0; }
+.tts-rate-control { display: flex; align-items: center; gap: .75rem; }
+.tts-rate-control input { flex: 1; min-width: 0; padding: 0; accent-color: var(--accent); border: 0; }
+.tts-rate-control output { min-width: 3rem; text-align: right; font-variant-numeric: tabular-nums; }
+.speech-voices { gap: 1rem; }
+.speech-voice { display: grid; gap: .5rem; border-top: 1px solid var(--rule); padding-top: .75rem; min-width: 0; }
+.speech-voice .tts-row { align-items: center; justify-content: space-between; }
