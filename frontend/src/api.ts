@@ -230,6 +230,17 @@ export type VocabSave = Omit<VocabTranslation, "created_at" | "kind"> & {
   lang: Lang; word: string; kind: "word" | "name";
 };
 
+export type StudyRating = "again" | "hard" | "good" | "easy";
+export type StudyCard = {
+  item_id: number; lang: Lang; target_lang: TargetLang;
+  word: string; surface: string; reading: string | null; translation: string;
+  context: string | null; book_id: number | null; trust: VocabTranslation["trust"];
+  due_at: string; is_new: boolean; review_token: string;
+};
+export type StudyQueue = {
+  total: number; due_count: number; next_due_at: string | null; card: StudyCard | null;
+};
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -314,6 +325,17 @@ export const api = {
     request<ExpressionLookupOut>("/lookup/expressions", { method: "POST", ...json(body), signal }),
   contextLookup: (body: ContextLookupIn) =>
     request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
+
+  studyNext: (lang?: Lang, target?: TargetLang, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    if (lang) params.set("lang", lang);
+    if (target) params.set("target_lang", target);
+    return request<StudyQueue>("/study/next?" + params.toString(), { signal, cache: "no-store" });
+  },
+  studyReview: (card: StudyCard, rating: StudyRating) =>
+    request<{ due_at: string }>("/study/review", { method: "POST", ...json({
+      item_id: card.item_id, target_lang: card.target_lang, review_token: card.review_token, rating,
+    }) }),
 
   vocab: (lang?: Lang) => request<VocabItem[]>("/vocab" + (lang ? `?lang=${lang}` : "")),
   vocabKeys: (lang: Lang, signal?: AbortSignal) =>

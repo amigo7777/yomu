@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -97,6 +97,37 @@ class VocabTranslation(Base):
             "(kind = 'name' AND translation_lang = 'ru')))))",
             name="ck_vocab_value_language",
         ),
+    )
+
+
+class StudySchedule(Base):
+    """FSRS state, one per saved word and target language; never copies content."""
+    __tablename__ = "study_schedules"
+    item_id: Mapped[int] = mapped_column(primary_key=True)
+    target_lang: Mapped[str] = mapped_column(String(8), primary_key=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    card_data: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        ForeignKeyConstraint(["item_id", "target_lang"],
+                             ["vocab_translations.item_id", "vocab_translations.target_lang"], ondelete="CASCADE"),
+        CheckConstraint("revision > 0", name="ck_study_schedule_revision"),
+    )
+
+
+class StudyReview(Base):
+    """Append-only rating history for future learning statistics."""
+    __tablename__ = "study_reviews"
+    item_id: Mapped[int] = mapped_column(primary_key=True)
+    target_lang: Mapped[str] = mapped_column(String(8), primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rating: Mapped[int] = mapped_column(Integer)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(["item_id", "target_lang"],
+                             ["study_schedules.item_id", "study_schedules.target_lang"], ondelete="CASCADE"),
+        CheckConstraint("rating BETWEEN 1 AND 4", name="ck_study_review_rating"),
     )
 
 
