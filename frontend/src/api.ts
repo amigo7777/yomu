@@ -162,6 +162,7 @@ export type GrammarEntry = GrammarView & {
   pattern_ids: string[];
   source: string;
   review_status: string;
+  forms?: { label: string; plain: string; polite: string }[] | null;
 };
 export type GrammarCatalog = { lang: Lang; explanation_lang: "ru"; entries: GrammarEntry[] };
 export type KanjiView = {

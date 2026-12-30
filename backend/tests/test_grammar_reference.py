@@ -13,7 +13,7 @@ from app.kb.grammar_reference import catalog, PATTERNS
 from app.kb.models import GrammarItem
 from app.kb.seed import DATA
 from app.main import app
-from app.nlp.grammar_patterns import _RULES
+from app.nlp.grammar_patterns import _RULES, ASPECT_IDS
 from app.nlp.en_grammar import _classify, Morph
 from app.nlp import ru_grammar
 from app.security import create_token
@@ -97,6 +97,21 @@ class GrammarReferenceTests(unittest.TestCase):
                 if lang == "ko":
                     self.assertFalse(patterns)
 
+    def test_all_japanese_surfaces_are_searchable_in_their_exact_lesson(self):
+        entries = catalog(self.db, "ja")
+        by_pattern = {pid: entry for entry in entries for pid in entry["pattern_ids"]}
+        for kind, surface, _ in _RULES:
+            with self.subTest(kind=kind, surface=surface):
+                self.assertIn(surface, by_pattern[kind]["aliases"])
+        aspect = by_pattern["aspect"]
+        self.assertEqual(aspect["reference_id"], "pattern:aspect")
+        for kind in ASPECT_IDS:
+            self.assertIs(by_pattern[kind], aspect)
+        self.assertEqual(len(aspect["forms"]), 4)
+        self.assertIn("ています", aspect["forms"][0]["polite"])
+        self.assertIn("ていませんでした", aspect["forms"][-1]["polite"])
+        self.assertFalse(any(e["reference_id"] == "pattern:aspect_past" for e in entries))
+
     def test_en_pattern_ids_follow_classifier(self):
         patterns = {p for r in PATTERNS["en"] for p in r["pattern_ids"]}
         # Every legal time/aspect/voice chain classified by the existing
@@ -137,4 +152,8 @@ class GrammarReferenceTests(unittest.TestCase):
                     self.assertEqual(response.json()["lang"], lang)
                     self.assertEqual(response.json()["explanation_lang"], "ru")
                     self.assertTrue(response.json()["entries"])
+                    if lang == "ja":
+                        aspect = next(e for e in response.json()["entries"] if e["reference_id"] == "pattern:aspect")
+                        self.assertEqual(len(aspect["forms"]), 4)
+                        self.assertEqual(set(aspect["pattern_ids"]), set(ASPECT_IDS))
             self.assertIn("/api/grammar", app.openapi()["paths"])

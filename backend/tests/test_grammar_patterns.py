@@ -1,6 +1,6 @@
 import unittest
 
-from app.nlp.grammar_patterns import recognize
+from app.nlp.grammar_patterns import recognize, _RULES
 from app.nlp.ja import analyze
 
 
@@ -55,6 +55,39 @@ class GrammarPatternTests(unittest.TestCase):
         self.assertEqual([m["end"] for m in matches], [5, 11])
         for match in matches:
             self.assertEqual(text[match["start"]:match["end"]], "でいる")
+
+    def test_every_registered_form_matches_real_unidic_morphemes(self):
+        for kind, surface, meaning in _RULES:
+            prefix = {"obligation": "行か", "change": "読める", "ability": "話す",
+                      "consequence": "雨だ。"}.get(kind, "読ん" if surface.startswith("で") else "食べ")
+            with self.subTest(kind=kind, surface=surface):
+                text = prefix + surface + "。"
+                self.assertEqual(recognize(analyze(text)), [dict(
+                    id=kind, pattern=surface, surface=surface, start=len(prefix),
+                    end=len(prefix + surface), meaning=meaning, status="candidate")])
+
+    def test_aspect_preserves_tense_and_polarity_and_exact_offsets(self):
+        text = "🐈 本を読んでいます。雨が降っていませんでした。食べていないです。食べていました。"
+        matches = recognize(analyze(text))
+        self.assertEqual([(m["id"], m["surface"]) for m in matches], [
+            ("aspect", "でいます"), ("aspect_past_negative", "ていませんでした"),
+            ("aspect_negative", "ていないです"), ("aspect_past", "ていました")])
+        for m in matches:
+            self.assertEqual(text[m["start"]:m["end"]], m["surface"])
+        self.assertEqual(matches[0]["start"], text.index("でいます"))
+
+    def test_passive_and_causative_stems(self):
+        self.check_pattern("本が読まれています。", "aspect", "ています")
+        self.check_pattern("子供に食べさせています。", "aspect", "ています")
+        self.check_pattern("本が読ませられていました。", "aspect_past", "ていました")
+        self.check_pattern("読めないようになりました。", "change", "ようになりました")
+
+    def test_no_false_positive_or_cross_boundary_for_new_forms(self):
+        for text in ("家でいます。", "静かでいます。", "ここでいませんでした。",
+                     "食べて。います。", "食べて います。", "食べてもよくない。",
+                     "雨ですから帰る。", "食べていります。"):
+            with self.subTest(text=text):
+                self.assertFalse(recognize(analyze(text)))
 
     def test_empty(self):
         self.assertEqual(recognize([]), [])

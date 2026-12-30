@@ -20,7 +20,14 @@ const assert = require('node:assert/strict');
     });
     const copula = ref("item:な@助動詞","な — определительная форма связки","auxiliary","N5","静かな谷","Тихая долина",{review_status:"reviewed"});
     const particle = ref("item:な","な — запрет","particle","N4","行くな。","Не ходи.");
-    const aspect = ref("pattern:aspect_past","ていた — прошлое","pattern",null,"雨が降っていた。","Шёл дождь.",{pattern_ids:["aspect_past"]});
+    const aspect = ref("pattern:aspect","〜ている / 〜ています — действие или состояние","pattern",null,"雨が降っていた。","Шёл дождь.",{
+      aliases:["ていた","ています","でいます","ていませんでした"],
+      pattern_ids:["aspect","aspect_past","aspect_negative","aspect_past_negative"],
+      forms:[{label:"Непрошедшее",plain:"ている / でいる",polite:"ています / でいます"},
+        {label:"Прошедшее",plain:"ていた / でいた",polite:"ていました / でいました"},
+        {label:"Отрицание",plain:"ていない / でいない",polite:"ていません / でいません"},
+        {label:"Отрицание в прошлом",plain:"ていなかった / でいなかった",polite:"ていませんでした / でいませんでした"}],
+    });
     const ko = ref("item:은","은 / 는 — тема","particle","TOPIK1","저는 학생입니다.","Я студент.",{aliases:["는"]});
     const passive = ref("pattern:en_passive","Passive voice","pattern",null,"The letter was written.","Письмо написано.",{pattern_ids:["en_past_simple_passive"]});
     const ru = ref("pattern:ru_compound_future","Составное будущее время","pattern",null,"Я буду читать.","",{pattern_ids:["ru_compound_future"]});
@@ -91,6 +98,19 @@ const assert = require('node:assert/strict');
     await page.getByLabel("Поиск по грамматике").fill("는");
     await page.getByRole("link",{name:/은 \/ 는/}).click();
     await lesson.getByText("Я студент.",{exact:true}).waitFor();
+    await navigate("/grammar?lang=ja");
+    await page.getByLabel("Поиск по грамматике").fill("〜ています");
+    await page.getByRole("link",{name:/〜ている/}).click();
+    await lesson.getByRole("table",{name:"Формы конструкции"}).waitFor();
+    await lesson.getByRole("cell",{name:"ていませんでした / でいませんでした"}).waitFor();
+    for (const id of ["aspect_past","aspect_past_negative"]) {
+      await navigate("/grammar?lang=ja&entry=pattern%3A"+id);
+      await lesson.getByRole("table",{name:"Формы конструкции"}).waitFor();
+      assert.equal(await lesson.getByRole("row").count(),5);
+    }
+    await page.setViewportSize({width:320,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Aspect table overflows mobile");
+    await page.setViewportSize({width:1280,height:850});
     await navigate("/grammar?lang=en&entry=pattern%3Aen_past_simple_passive");
     await lesson.getByText("Письмо написано.",{exact:true}).waitFor();
     await navigate("/grammar?lang=ru&entry=pattern%3Aru_compound_future");

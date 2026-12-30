@@ -9,7 +9,7 @@ const {grammarUrl, resolveGrammarEntry, filterGrammar} = await import("data:text
 const entries = [
   {reference_id:"item:な", title:"な — запрет", explanation:"Конечная частица", aliases:["な"], pattern_ids:[], kind:"particle", level:"N4", examples:[{src:"行くな。",ru:"Не ходи."}]},
   {reference_id:"item:な@助動詞", title:"な — определительная форма связки", explanation:"Перед существительным", aliases:["な@助動詞"], pattern_ids:[], kind:"auxiliary", level:"N5", examples:[{src:"静かな谷",ru:"Тихая долина"}]},
-  {reference_id:"pattern:aspect_past", title:"ていた / でいた", explanation:"Действие в прошлом", aliases:["ていた","でいた"], pattern_ids:["aspect_past"], kind:"pattern", level:null, examples:[{src:"雨が降っていた。",ru:"Шёл дождь."}]},
+  {reference_id:"pattern:aspect", title:"ている / ています", explanation:"Действие или состояние", aliases:["ていた","でいた","ています","でいます","ていませんでした","でいませんでした"], pattern_ids:["aspect","aspect_past","aspect_negative","aspect_past_negative"], kind:"pattern", level:null, examples:[{src:"雨が降っていた。",ru:"Шёл дождь."}]},
   {reference_id:"pattern:en_passive", title:"Passive Voice", explanation:"Страдательный залог", aliases:[], pattern_ids:["en_past_simple_passive"], kind:"pattern", level:null, examples:[]},
 ];
 
@@ -27,7 +27,10 @@ test("exact item and explicit pattern alias resolution; unknown IDs abstain", ()
   assert.equal(resolveGrammarEntry(entries,"pattern:aspect_past"),entries[2]);
   assert.equal(resolveGrammarEntry(entries,"pattern:en_past_simple_passive"),entries[3]);
   assert.equal(resolveGrammarEntry(entries,"item:な@unknown"),undefined);
-  assert.equal(resolveGrammarEntry(entries,"pattern:aspect"),undefined);
+  assert.equal(resolveGrammarEntry(entries,"pattern:aspect"),entries[2]);
+  assert.equal(resolveGrammarEntry(entries,"pattern:aspect_negative"),entries[2]);
+  assert.equal(resolveGrammarEntry(entries,"pattern:aspect_past_negative"),entries[2]);
+  assert.equal(resolveGrammarEntry(entries,"pattern:aspect_unknown"),undefined);
   assert.equal(resolveGrammarEntry(entries,null),undefined);
 });
 
@@ -38,4 +41,11 @@ test("case-insensitive Unicode search and independent category/level filters", (
   assert.deepEqual(filterGrammar(entries,"な","auxiliary","N4"),[]);
   assert.deepEqual(filterGrammar(entries,"ＰＡＳＳＩＶＥ","",""),[entries[3]]);
   assert.deepEqual(filterGrammar(entries,"","",""),entries);
+});
+
+
+test("search finds polite and negative Japanese variants with or without a tilde", () => {
+  for (const q of ["ています", "〜ています", "～ています", "~ています", "でいます", "ていませんでした", "〜でいませんでした"]) {
+    assert.deepEqual(filterGrammar(entries,q,"pattern",""),[entries[2]]);
+  }
 });

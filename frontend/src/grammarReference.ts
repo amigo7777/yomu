@@ -15,7 +15,7 @@ export function resolveGrammarEntry(entries: GrammarEntry[], id: string | null):
 const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase();
 
 export function filterGrammar(entries: GrammarEntry[], query: string, kind: string, level: string): GrammarEntry[] {
-  const terms = normalize(query.trim()).split(/\s+/).filter(Boolean);
+  const terms = normalize(query.trim()).split(/\s+/).map(term => term.replace(/^[〜~]+/, "")).filter(Boolean);
   return entries.filter(entry => {
     if (kind && entry.kind !== kind || level && (entry.level ?? "none") !== level) return false;
     const search = normalize([entry.title, entry.explanation, ...entry.aliases,

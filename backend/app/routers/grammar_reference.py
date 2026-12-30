@@ -16,6 +16,12 @@ class Example(BaseModel):
     ru: str = ""
 
 
+class ConjugationForm(BaseModel):
+    label: str
+    plain: str
+    polite: str
+
+
 class GrammarEntry(BaseModel):
     reference_id: str
     title: str
@@ -27,6 +33,7 @@ class GrammarEntry(BaseModel):
     pattern_ids: list[str]
     source: str
     review_status: str
+    forms: list[ConjugationForm] | None = None
 
 
 class GrammarCatalog(BaseModel):

@@ -28,6 +28,13 @@ function Lesson({ entry, lang }: { entry: GrammarEntry; lang: Lang }) {
       <span className="muted small">{entry.review_status === "reviewed" ? "Проверено человеком" : "Справочная статья · не проверена редактором"}</span>
     </div>
     <p className="grammar-explanation">{entry.explanation}</p>
+    {!!entry.forms?.length && <table className="grammar-forms">
+      <caption>Формы конструкции</caption>
+      <thead><tr><th scope="col">Форма</th><th scope="col">Нейтральная</th><th scope="col">Вежливая</th></tr></thead>
+      <tbody>{entry.forms.map(form => <tr key={form.label}>
+        <th scope="row">{form.label}</th><td lang={lang}>{form.plain}</td><td lang={lang}>{form.polite}</td>
+      </tr>)}</tbody>
+    </table>}
     {!!entry.examples.length && <div>
       <h3>Примеры</h3>
       <ul className="grammar-examples">

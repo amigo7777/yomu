@@ -211,6 +211,10 @@ summary { cursor: pointer; font-weight: 600; }
 .grammar-lesson { gap: .8rem; }
 .grammar-lesson-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .4rem; }
 .grammar-lesson-heading h3 { font-size: 1.18rem; margin: 0; overflow-wrap: anywhere; }
+.grammar-forms { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: .9rem; }
+.grammar-forms caption { text-align: left; font-weight: 600; padding-bottom: .5rem; }
+.grammar-forms th, .grammar-forms td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); padding: .5rem .3rem; overflow-wrap: anywhere; }
+.grammar-forms th[scope="row"] { font-weight: 500; }
 .grammar-examples li { display: grid; gap: .3rem; padding: .7rem 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 .grammar-example-text { font-family: var(--read); font-size: 1.17rem; }
 .grammar-reader-link { display: block; margin-top: .2rem; }
