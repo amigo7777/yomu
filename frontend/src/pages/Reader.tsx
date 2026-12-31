@@ -391,6 +391,17 @@ function ReaderBook({ id }: { id: string }) {
   const [savingKeys, setSavingKeys] = useState<Set<string>>(new Set());
   const [saveError, setSaveError] = useState<{key: string; message: string} | null>(null);
 
+  const [mark, setMark] = useState<{book: number; idx: number; message: string; busy: boolean}>();
+  async function markRead(bookId: number, idx: number) {
+    setMark({book: bookId, idx, message: "Сохраняю…", busy: true});
+    try {
+      await api.markRead(bookId, idx + 1);
+      setMark({book: bookId, idx, message: "Прочитано по абзац " + (idx + 1), busy: false});
+    } catch (e) {
+      setMark({book: bookId, idx, message: errMsg(e), busy: false});
+    }
+  }
+
   const [sel, setSel] = useState<Sel | null>(null);
   const [card, setCard] = useState<LookupCard | null>(null);
   const navigate = useNavigate();
@@ -805,6 +816,11 @@ function ReaderBook({ id }: { id: string }) {
             Грамматический разбор
           </label>
         </div>
+        {sel && tok && <div className="small">
+          <button className="linklike" disabled={mark?.busy}
+            onClick={() => markRead(book.id, paras[sel.pi].idx)}>Прочитано до этого абзаца</button>
+          {mark?.book === book.id && mark.idx === paras[sel.pi].idx && <div role="status">{mark.message}</div>}
+        </div>}
         <DictionarySources />
         {(targetLang === "ja" || targetLang === "ko") && hasPanel && <p className="muted small">Сопоставление слов и фраз с {targetLang === "ja" ? "японским" : "корейским"} переводом пока недоступно.</p>}
         {!hasPanel && <p className="muted hint">Нажмите на слово, чтобы увидеть чтение и перевод. Выделите фразу, чтобы перевести её целиком.</p>}

@@ -136,3 +136,11 @@ class TranslationCache(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ReadingPosition(Base):
+    __tablename__ = "reading_positions"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), primary_key=True)
+    paragraph: Mapped[int] = mapped_column(Integer)  # one-based, explicitly marked
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

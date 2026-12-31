@@ -6,6 +6,7 @@ import Reader from "./pages/Reader";
 import Vocab from "./pages/Vocab";
 import Study from "./pages/Study";
 import Speech from "./pages/Speech";
+import Statistics from "./pages/Statistics";
 import Grammar from "./pages/Grammar";
 import { SpeechProvider } from "./tts/SpeechUi";
 
@@ -23,6 +24,7 @@ function Shell() {
           <Link to="/">Библиотека</Link>
           <Link to="/vocab">Мой словарь</Link>
           <Link to="/study">Повторение</Link>
+          <Link to="/statistics">Статистика</Link>
           <Link to="/grammar">Грамматика</Link>
           <Link to="/speech">Озвучивание</Link>
           <button className="linklike" onClick={signOut} title={email}>
@@ -45,6 +47,7 @@ export default function App() {
         <Route path="/vocab" element={<Vocab />} />
         <Route path="/study" element={<Study />} />
         <Route path="/speech" element={<Speech />} />
+        <Route path="/statistics" element={<Statistics />} />
         <Route path="/grammar" element={<Grammar />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

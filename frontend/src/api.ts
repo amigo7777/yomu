@@ -300,7 +300,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
+export type Stats = {
+  saved: number; studied: number; due: number;
+  stages: Record<"new" | "learning" | "review" | "relearning" | "unknown", number>;
+  days: {date: string; added: number; reviews: number; recalled: number}[];
+  books: {id: number; title: string; total: number; paragraph: number}[];
+};
+
 export const api = {
+  statistics: (query: string, signal: AbortSignal) => request<Stats>("/statistics?" + query, { signal }),
+  markRead: (book: number, paragraph: number) =>
+    request("/statistics/books/" + book, { method: "PUT", ...json({ paragraph }) }),
   login: (email: string, password: string) =>
     request<{ token: string }>("/auth/login", { method: "POST", ...json({ email, password }) }),
   register: (email: string, password: string) =>
