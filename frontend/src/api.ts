@@ -33,6 +33,20 @@ export type Book = {
   is_owner: boolean;
   created_at: string;
 };
+export type DifficultyReport = {
+  id: number; title: string; lang: Lang; total_paragraphs: number;
+  sampled_paragraphs: number; requested_paragraphs: number;
+  word_tokens: number; content_tokens: number; unique_lemmas: number;
+  level_counts: Record<string, number>; levelled_tokens: number; unlevelled_tokens: number;
+  lexical_estimate: string | null; sentences: number; mean_sentence_words: number | null;
+  grammar_paragraphs: number; grammar_words: number; grammar_candidates: number | null;
+  grammar_types: Record<string, number>; grammar_per_100_words: number | null;
+  saved_tokens: number; review_tokens: number; review_coverage: number | null;
+};
+export type DifficultyRecommendations = {
+  lang: Lang; considered: number; limit: number; insufficient: number;
+  has_review_evidence: boolean; books: DifficultyReport[];
+};
 export type WordInfo = {
   surface: string;
   lemma: string;
@@ -308,6 +322,10 @@ export type Stats = {
 };
 
 export const api = {
+  bookDifficulty: (id: number, signal: AbortSignal) =>
+    request<DifficultyReport>("/difficulty/books/" + id, { signal }),
+  recommendations: (lang: Lang, signal: AbortSignal) =>
+    request<DifficultyRecommendations>("/difficulty/recommendations?" + new URLSearchParams({ lang }), { signal }),
   statistics: (query: string, signal: AbortSignal) => request<Stats>("/statistics?" + query, { signal }),
   markRead: (book: number, paragraph: number) =>
     request("/statistics/books/" + book, { method: "PUT", ...json({ paragraph }) }),

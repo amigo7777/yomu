@@ -41,6 +41,7 @@ function BookRow({ b, onChange }: { b: Book; onChange: () => void }) {
           {LANG_NAME[b.lang]} · {STATUS[b.status]}
           {b.status === "ready" && ` · ${b.paragraphs_count} абз.`}
         </div>
+        {b.status === "ready" && <Link className="small" to={`/difficulty?book=${b.id}`}>Оценить сложность</Link>}
         {b.status === "failed" && <p className="error small">{b.error}</p>}
         {err && <p className="error small">{err}</p>}
       </div>
@@ -139,6 +140,7 @@ export default function Library() {
 
       <section>
         <h2>Мои книги</h2>
+        <p><Link to="/difficulty">Подобрать книги по моему словарю</Link></p>
         {mine.length === 0 ? (
           <p className="muted">Здесь появятся загруженные книги. Выберите файл выше, чтобы начать.</p>
         ) : (
