@@ -8,6 +8,7 @@ import Study from "./pages/Study";
 import Speech from "./pages/Speech";
 import Statistics from "./pages/Statistics";
 import Grammar from "./pages/Grammar";
+import Difficulty from "./pages/Difficulty";
 import { SpeechProvider } from "./tts/SpeechUi";
 
 function Shell() {
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/speech" element={<Speech />} />
         <Route path="/statistics" element={<Statistics />} />
         <Route path="/grammar" element={<Grammar />} />
+        <Route path="/difficulty" element={<Difficulty />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
