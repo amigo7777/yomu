@@ -59,7 +59,8 @@ YOMU_TEST_MIGRATION_POSTGRES_URL и YOMU_TEST_VOCAB_POSTGRES_URL,
 Тестовый набор устанавливает sacrebleu; COMET и тяжёлые модели не требуются.
 
 Docker smoke запускается на Linux с Docker Compose, Python 3, OpenSSL, curl
-и свободными портами 8000/8080:
+и свободными портами 8000/8080 (тестовая подсеть 172.30.240.0/24
+не должна пересекаться с другими сетями):
 
 ```bash
 bash ci/compose-smoke.sh
