@@ -11,13 +11,14 @@ import sys
 
 from sqlalchemy import select, update
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
+from app.migrate import require_schema_head
 from app.models import DictEntry
 from app.nlp.levels import match_reading, normalize
 
 
 def main(lang: str, path: str, keep: bool = False) -> None:
-    Base.metadata.create_all(engine)
+    require_schema_head(engine)
     updated = added = 0
     with SessionLocal() as db, open(path, encoding="utf-8-sig", newline="") as f:
         if not keep:

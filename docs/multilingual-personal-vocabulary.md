@@ -52,8 +52,9 @@ flashcards remain in the learning stage.
 
 ## Automatic additive migration
 
-The API startup calls existing `Base.metadata.create_all` to create
-`vocab_translations` and an idempotent backfill in a transaction.
+Since stage 10.1 the initial Alembic revision creates missing tables,
+and revision `0002_legacy_vocab` performs the idempotent backfill once
+in a transaction, before API/worker startup. See [database migrations](database-migrations.md).
 No existing column/constraint is dropped or modified and no dictionary data
 is reimported. Existing item IDs, user IDs, text, readings, contexts, book
 links and timestamps are preserved. For a legacy item the historical target

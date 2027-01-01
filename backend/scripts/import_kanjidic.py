@@ -14,7 +14,8 @@ import xml.etree.ElementTree as ET
 
 from sqlalchemy import delete, insert
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
+from app.migrate import require_schema_head
 from app.kb.models import KanjiEntry
 
 
@@ -23,7 +24,7 @@ def _int(v: str | None) -> int | None:
 
 
 def main(path: str) -> None:
-    Base.metadata.create_all(engine)
+    require_schema_head(engine)
     opener = gzip.open if path.endswith(".gz") else open
     rows: list[dict] = []
     total = 0

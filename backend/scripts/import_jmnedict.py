@@ -14,7 +14,8 @@ import xml.etree.ElementTree as ET
 
 from sqlalchemy import delete, insert
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
+from app.migrate import require_schema_head
 from app.kb.models import NameEntry
 
 _STD = {"amp", "lt", "gt", "quot", "apos"}
@@ -33,7 +34,7 @@ def _read(path: str) -> bytes:
 
 
 def main(path: str) -> None:
-    Base.metadata.create_all(engine)
+    require_schema_head(engine)
     rows: list[dict] = []
     total = 0
     with SessionLocal() as db:

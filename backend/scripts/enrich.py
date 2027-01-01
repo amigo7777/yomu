@@ -16,7 +16,8 @@ from collections import defaultdict
 
 from sqlalchemy import func, select
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
+from app.migrate import require_schema_head
 from app.enrich import core
 from app.kb.models import Enrichment, KanjiEntry
 from app.models import DictEntry
@@ -92,7 +93,7 @@ def _compare(args) -> None:
     """Прогон текущей модели по фиксированному набору слов без записи в базу. Для сравнения моделей."""
     from app.enrich import llm
 
-    Base.metadata.create_all(engine)
+    require_schema_head(engine)
     with SessionLocal() as db:
         items = _word_items(db, args.lang, args.size, True, False, args.all, _levels(args), stable=True)
     if not items:
@@ -122,7 +123,7 @@ def _compare(args) -> None:
 def _run(args, limit: int, random: bool) -> list[str]:
     from app.enrich import llm
 
-    Base.metadata.create_all(engine)
+    require_schema_head(engine)
     kind = args.kind
     saved: list[str] = []
     with SessionLocal() as db:

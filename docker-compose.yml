@@ -14,6 +14,15 @@ services:
   redis:
     image: redis:7-alpine
 
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.migrations
+    env_file: .env
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
   api:
     build:
       context: ./backend
@@ -22,6 +31,7 @@ services:
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_started}
+      migrate: {condition: service_completed_successfully}
     volumes:
       - hfcache:/root/.cache/huggingface
       - books:/data/books
@@ -31,11 +41,12 @@ services:
     build:
       context: ./backend
     env_file: .env
-    command: celery -A app.worker.celery_app worker -l info --concurrency=2
+    command: ["sh", "-c", "python -m app.migrate check && exec celery -A app.worker.celery_app worker -l info --concurrency=2"]
     volumes: [books:/data/books]
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_started}
+      migrate: {condition: service_completed_successfully}
 
   web:
     build: ./frontend
