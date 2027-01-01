@@ -1,0 +1,13 @@
+# For isolated CI smoke tests only; never use this target for translation.
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${YOMU_CI_DB_PASSWORD:?Generate disposable CI database password}
+
+  api:
+    build:
+      target: application
+
+  worker:
+    build:
+      target: application
