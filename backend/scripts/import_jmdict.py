@@ -11,14 +11,15 @@ import sys
 
 from sqlalchemy import delete, insert
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
+from app.migrate import require_schema_head
 from app.models import DictEntry
 
 LANGS = {"eng": "en", "rus": "ru"}
 
 
 def main(path: str) -> None:
-    Base.metadata.create_all(engine)
+    require_schema_head(engine)
     with open(path, encoding="utf-8") as f:
         words = json.load(f)["words"]
     rows = []

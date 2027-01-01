@@ -6,7 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import models  # noqa: F401  (регистрирует таблицы)
 from .config import settings
-from .db import Base, SessionLocal, engine
+from .db import SessionLocal, engine
+from .migrate import require_schema_head
 from .routers import adaptive, auth, books, context_lookup, dictionary, difficulty, expressions, grammar_reference, reprocess, statistics, study, translate, vocab
 from .storage import ensure_bucket
 from .providers import validate_translation_configuration
@@ -17,12 +18,7 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_translation_configuration()
-    Base.metadata.create_all(engine)  # для прототипа; позже — миграции Alembic
-    from .vocab_store import backfill_legacy_vocab
-
-    # Additive stage 7.7 migration. Fail startup if it cannot complete rather
-    # than serving a partially migrated personal dictionary.
-    logging.info("Personal vocabulary legacy values migrated: %s", backfill_legacy_vocab(engine))
+    require_schema_head(engine)
     ensure_bucket()
     try:
         from .kb.seed import load_seed

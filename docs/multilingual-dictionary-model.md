@@ -46,8 +46,9 @@ inventory for actual new datasets is part of stages 7.2–7.3.
 
 ## Read compatibility
 
-- API startup registers all four additive tables via existing `Base.metadata.create_all`.
-  No changes to the columns or rows of existing tables; no Alembic dependency.
+- Since stage 10.1 Alembic creates missing tables and validates existing ones
+  before API startup. No changes to existing dictionary rows or columns.
+  See [database migrations](database-migrations.md).
 - `DictionaryCandidateGenerator.generate_many` performs the two existing indexed
   reads plus one joined read of enabled native datasets, independent of the
   number of words in a page. An empty set of eligible tokens performs no reads.

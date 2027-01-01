@@ -19,8 +19,8 @@ def _insert_for(dialect: str):
 def backfill_legacy_vocab(engine: Engine) -> int:
     """Copy old single values byte-for-byte; never infer actual gloss language.
 
-    Called after create_all, runs in one transaction. Only parents without
-    children are eligible, so a deleted target is not restored on restart.
+    Legacy helper retained for tests and explicit maintenance. Production
+    backfill runs once in Alembic revision 0002_legacy_vocab, not at startup.
     """
     with engine.begin() as conn:
         return _backfill(conn)

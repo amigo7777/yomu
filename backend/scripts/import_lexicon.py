@@ -3,7 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
-from app.db import Base, SessionLocal, engine
+from app.db import SessionLocal, engine
+from app.migrate import require_schema_head
 from app.kb.lexicon_import import SnapshotInput, insert_snapshot
 
 
@@ -17,7 +18,7 @@ def main():
         print(json.dumps({"valid": True, "dataset": snapshot.dataset.key,
                           "version": snapshot.dataset.version, "lexemes": len(snapshot.entries)}, ensure_ascii=False))
         return
-    Base.metadata.create_all(engine)
+    require_schema_head(engine)
     with SessionLocal.begin() as db:
         result = insert_snapshot(db, snapshot)
     print(json.dumps(result, ensure_ascii=False))
