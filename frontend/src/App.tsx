@@ -46,7 +46,8 @@ export default function App() {
         <Route path="/" element={<Library />} />
         <Route path="/books/:id" element={<Reader />} />
         <Route path="/vocab" element={<Vocab />} />
-        <Route path="/study" element={<Study />} />
+        <Route path="/study" element={<Study key="ordinary" />} />
+        <Route path="/study/adaptive" element={<Study key="adaptive" adaptive />} />
         <Route path="/speech" element={<Speech />} />
         <Route path="/statistics" element={<Statistics />} />
         <Route path="/grammar" element={<Grammar />} />

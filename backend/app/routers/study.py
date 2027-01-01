@@ -26,6 +26,20 @@ def eligible(user_id: int):
                    T.translation.is_not(None), func.trim(T.translation) != ""))
 
 
+def card_out(row) -> StudyCardOut | None:
+    """Render the same review identity in ordinary and adaptive queues."""
+    if row is None:
+        return None
+    item, value, schedule = row
+    return StudyCardOut(
+        item_id=item.id, lang=item.lang, target_lang=value.target_lang, word=item.word,
+        surface=value.surface, reading=value.reading, translation=value.translation,
+        context=value.context, book_id=value.book_id, trust=value.trust,
+        due_at=utc(schedule.due_at if schedule else value.created_at),
+        is_new=schedule is None, review_token=review_token(item, value, schedule),
+    )
+
+
 @router.get("/next", response_model=StudyQueueOut)
 def next_card(response: Response, lang: SourceLanguage | None = None, target_lang: TargetLanguage | None = None,
               db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -48,17 +62,8 @@ def next_card(response: Response, lang: SourceLanguage | None = None, target_lan
         # Finish overdue repetitions before introducing new cards.
         case((S.item_id.is_(None), 1), else_=0), DUE, V.id, T.target_lang
     ).limit(1)).first()
-    card = None
-    if row:
-        item, value, schedule = row
-        card = StudyCardOut(
-            item_id=item.id, lang=item.lang, target_lang=value.target_lang, word=item.word,
-            surface=value.surface, reading=value.reading, translation=value.translation,
-            context=value.context, book_id=value.book_id, trust=value.trust,
-            due_at=utc(schedule.due_at if schedule else value.created_at),
-            is_new=schedule is None, review_token=review_token(item, value, schedule),
-        )
-    return StudyQueueOut(total=total, due_count=due_count, next_due_at=utc(next_due) if next_due else None, card=card)
+    return StudyQueueOut(total=total, due_count=due_count, next_due_at=utc(next_due) if next_due else None,
+                         card=card_out(row))
 
 
 @router.post("/review", response_model=StudyReviewOut)
