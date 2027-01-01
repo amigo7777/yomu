@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, errMsg, Lang, LANG_NAME, StudyQueue, StudyRating,
+import { api, AdaptivePlan, ApiError, errMsg, Lang, LANG_NAME, StudyQueue, StudyRating,
   TargetLang, TARGET_LANG_NAME, TARGET_LANGS } from "../api";
 
 import { SpeechButton, useSpeechManager } from "../tts/SpeechUi";
 import { spokenWord } from "../tts/speech";
+import { PlanSummary, PlanReading, planStopMessage } from "./AdaptivePlan";
 
 const ALL_TARGETS = Array.from(new Set(Object.values(TARGET_LANGS).flat()));
 const RATINGS: { rating: StudyRating; label: string }[] = [
@@ -16,10 +17,12 @@ function localDate(iso: string) {
   return new Date(iso).toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" });
 }
 
-export default function Study() {
+export default function Study({ adaptive = false }: {adaptive?: boolean}) {
   const speech = useSpeechManager();
-  const [lang, setLang] = useState<Lang | "all">("all");
-  const [target, setTarget] = useState<TargetLang | "all">("all");
+  const [lang, setLang] = useState<Lang | "all">(adaptive ? "ja" : "all");
+  const [target, setTarget] = useState<TargetLang | "all">(adaptive ? "ru" : "all");
+  const [goal, setGoal] = useState(20);
+  const [plan, setPlan] = useState<AdaptivePlan | null>(null);
   const [queue, setQueue] = useState<StudyQueue | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState("");
@@ -36,15 +39,28 @@ export default function Study() {
 
   useEffect(() => {
     const controller = new AbortController();
-    api.studyNext(lang === "all" ? undefined : lang, target === "all" ? undefined : target, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setQueue(data); })
-      .catch(e => { if (!controller.signal.aborted) setError(errMsg(e)); });
+    if (adaptive && lang !== "all" && target !== "all") {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      api.adaptivePlan(lang, target, goal, tz, controller.signal)
+        .then(data => {
+          if (!controller.signal.aborted) {
+            setPlan(data);
+            setQueue(data.queue);
+          }
+        })
+        .catch(e => { if (!controller.signal.aborted) setError(errMsg(e)); });
+    } else {
+      api.studyNext(lang === "all" ? undefined : lang, target === "all" ? undefined : target, controller.signal)
+        .then(data => { if (!controller.signal.aborted) setQueue(data); })
+        .catch(e => { if (!controller.signal.aborted) setError(errMsg(e)); });
+    }
     return () => controller.abort();
-  }, [lang, target, refresh]);
+  }, [lang, target, refresh, adaptive, goal]);
 
   function reload() {
     speech.stop();
     setQueue(null);
+    setPlan(null);
     setRevealed(false);
     setError("");
     setRefresh(n => n + 1);
@@ -53,7 +69,8 @@ export default function Study() {
   function changeSource(next: Lang | "all") {
     if (pending.current) return;
     setLang(next);
-    if (next !== "all" && target !== "all" && !TARGET_LANGS[next].includes(target)) setTarget("all");
+    if (next !== "all" && target !== "all" && !TARGET_LANGS[next].includes(target))
+      setTarget(adaptive ? TARGET_LANGS[next][0] : "all");
     setLastDue(null);
     reload();
   }
@@ -82,6 +99,7 @@ export default function Study() {
       if (mounted.current) {
         // Even a lost response may have committed; force a fresh queue before retrying.
         setQueue(null);
+        setPlan(null);
         setRevealed(false);
         setLastDue(null);
         setError(e instanceof ApiError && e.status === 409
@@ -96,25 +114,37 @@ export default function Study() {
   const card = queue?.card;
   return <main className="page study-page">
     <div className="study-heading">
-      <h2>Повторение слов</h2>
-      <Link to="/vocab">Мой словарь</Link>
+      <h2>{adaptive ? "Адаптивное занятие" : "Повторение слов"}</h2>
+      <div className="actions">
+        {adaptive ? <Link to="/study">Обычное повторение</Link> : <Link to="/study/adaptive">Адаптивное занятие</Link>}
+        <Link to="/vocab">Мой словарь</Link>
+      </div>
     </div>
     <div className="vocab-controls">
       <label>Язык оригинала
         <select value={lang} disabled={busy} onChange={e => changeSource(e.target.value as Lang | "all")}>
-          <option value="all">Все языки</option>
+          {!adaptive && <option value="all">Все языки</option>}
           {Object.entries(LANG_NAME).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
       <label>Язык перевода
         <select value={target} disabled={busy} onChange={e => changeTarget(e.target.value as TargetLang | "all")}>
-          <option value="all">Все языки</option>
+          {!adaptive && <option value="all">Все языки</option>}
           {(lang === "all" ? ALL_TARGETS : TARGET_LANGS[lang]).map(id =>
             <option key={id} value={id}>{TARGET_LANG_NAME[id]}</option>)}
         </select>
       </label>
+      {adaptive && <label>Дневная цель
+        <select value={goal} disabled={busy} onChange={e => {
+          if (!pending.current) { setGoal(Number(e.target.value)); reload(); }
+        }}>
+          {[10,20,40].map(n => <option key={n} value={n}>{n} ответов</option>)}
+        </select>
+      </label>}
     </div>
-    {queue && <div className="study-counts" aria-live="polite">
+    {adaptive && <p className="muted small study-feedback">Цель относится к выбранной языковой паре. Расписание FSRS не меняется. Обычное повторение доступно без лимита плана.</p>}
+    {plan && <PlanSummary plan={plan}/>}
+    {queue && !adaptive && <div className="study-counts" aria-live="polite">
       <span><strong>{queue.due_count}</strong> к повторению</span>
       <span><strong>{queue.total}</strong> карточек всего</span>
     </div>}
@@ -142,6 +172,7 @@ export default function Study() {
           <SpeechButton lang={card.lang} text={card.context} label="Озвучить контекст"
             scope={card.review_token} disabled={busy} />
         </div>}
+        {plan?.pace === "consolidate" && !revealed && <p className="muted small study-feedback">Попробуйте вспомнить значение самостоятельно{card.context ? ", опираясь на исходный контекст" : ""}.</p>}
         {!revealed ? <button className="btn primary" onClick={() => setRevealed(true)}>Показать ответ</button> : <>
           <div className="study-answer">
             {card.reading && <div className="muted small">Чтение: {card.reading}</div>}
@@ -158,13 +189,16 @@ export default function Study() {
         </>}
       </section>
     ) : <section className="card study-empty">
-      <h3>{queue.total ? "На данный момент всё повторено" : "Нет карточек для выбранных языков"}</h3>
+      <h3>{plan ? planStopMessage(plan) : queue.total ? "На данный момент всё повторено" : "Нет карточек для выбранных языков"}</h3>
+      {plan && queue.due_count > 0 && <p>В очереди остаются карточки. Можно продолжить в обычном режиме.</p>}
       {queue.next_due_at && <p>Следующее повторение: {localDate(queue.next_due_at)}</p>}
       {!queue.total && <p>Сохраните слово с переводом в личный словарь. Карточка появится автоматически.</p>}
       <div className="actions">
         <button className="btn ghost" onClick={reload}>Обновить очередь</button>
         <Link className="btn primary" to="/vocab">Перейти в словарь</Link>
+        {plan && queue.due_count > 0 && <Link className="btn ghost" to="/study">Обычное повторение</Link>}
       </div>
     </section>}
+    {plan && <PlanReading plan={plan}/>}
   </main>;
 }

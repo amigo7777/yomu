@@ -265,6 +265,16 @@ export type StudyQueue = {
   total: number; due_count: number; next_due_at: string | null; card: StudyCard | null;
 };
 
+export type AdaptivePlan = {
+  lang: Lang; target_lang: TargetLang; local_date: string; goal: number;
+  answers_today: number; new_today: number; repeat_attempts: number; recalled: number;
+  due_reviews: number; due_new: number;
+  pace: "cautious" | "consolidate" | "steady" | "expand";
+  action: "review" | "new" | "goal_met" | "new_limit" | "nothing_due" | "empty";
+  new_daily_limit: number; planned_reviews: number; planned_new: number; remaining_answers: number;
+  queue: StudyQueue; reading: {id: number; title: string; paragraph: number; total: number} | null;
+};
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -366,6 +376,10 @@ export const api = {
   contextLookup: (body: ContextLookupIn) =>
     request<ContextLookupOut>("/lookup/context", { method: "POST", ...json(body) }),
 
+  adaptivePlan: (lang: Lang, target: TargetLang, goal: number, tz: string, signal?: AbortSignal) =>
+    request<AdaptivePlan>("/learning/plan?" + new URLSearchParams({
+      lang, target_lang: target, goal: String(goal), tz,
+    }), { signal, cache: "no-store" }),
   studyNext: (lang?: Lang, target?: TargetLang, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (lang) params.set("lang", lang);

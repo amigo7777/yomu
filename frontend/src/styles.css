@@ -239,3 +239,8 @@ summary { cursor: pointer; font-weight: 600; }
 .stats-calendar button { background:var(--paper); color:var(--ink); border:0; border-radius:5px; cursor:pointer; padding:3px; min-height:36px; font:inherit; }
 .stats-calendar button[aria-pressed=true] { outline:2px solid var(--accent); }
 @media(min-width:640px) { .stats-grid { grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); } }
+
+/* Adaptive study summary, using the existing card layout. */
+.adaptive-plan { min-width: 0; overflow-wrap: anywhere; }
+.adaptive-plan h3, .adaptive-plan p { margin: 0; }
+.adaptive-plan progress { width: 100%; accent-color: var(--accent); }

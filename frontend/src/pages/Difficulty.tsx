@@ -63,8 +63,8 @@ function BookReport({ id }: { id: number }) {
   return data ? <Assessment data={data}/> : <p role="status">Анализируем выборку книги…</p>;
 }
 
-function Recommendations() {
-  const [lang,setLang] = useState<Lang>("ja");
+function Recommendations({ initialLang }: {initialLang: Lang}) {
+  const [lang,setLang] = useState<Lang>(initialLang);
   const [result,setResult] = useState<DifficultyRecommendations | null>(null);
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
@@ -103,11 +103,13 @@ export default function Difficulty() {
   const [params] = useSearchParams();
   const raw = params.get("book");
   const id = Number(raw);
+  const requestedLang = params.get("lang") as Lang | null;
+  const initialLang = requestedLang && Object.prototype.hasOwnProperty.call(LANG_NAME, requestedLang) ? requestedLang : "ja";
   return <main className="page stats">
     <p><Link to="/">Библиотека</Link>{raw !== null && <> · <Link to="/difficulty">Подобрать книги</Link></>}</p>
     <h2>{raw === null ? "Подбор книг" : "Сложность книги"}</h2>
     <p className="muted small">Ориентировочная оценка по сохранённому разбору до 16 равномерно выбранных абзацев, без перевода и новой обработки. Не является подтверждением уровня владения языком.</p>
-    {raw === null ? <Recommendations/> :
+    {raw === null ? <Recommendations key={initialLang} initialLang={initialLang}/> :
       /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(id) ? <BookReport key={id} id={id}/> : <p role="alert">Некорректный номер книги.</p>}
   </main>;
 }
