@@ -1,0 +1,85 @@
+# Standalone disposable workload; NEVER combine with docker-compose.yml.
+# Use --env-file .env.load -p yomu-load -f docker-compose.load.yml explicitly.
+name: yomu-load
+
+x-load-environment: &load-environment
+  DATABASE_URL: postgresql+psycopg://load:${YOMU_LOAD_DB_PASSWORD:?Generate .env.load}@db:5432/yomu_load
+  REDIS_URL: redis://redis:6379/0
+  JWT_SECRET: ${YOMU_LOAD_JWT_SECRET:?Generate .env.load}
+  STORAGE_BACKEND: local
+  STORAGE_DIR: /data/books
+  TRANSLATION_PROVIDER: madlad
+  TRANSLATION_FALLBACK: ""
+  TRANSLATION_CONTEXT_ENABLED: "true"
+  TRANSLATION_ALIGNMENT_ENABLED: "false"
+  MADLAD_QUANT: ${YOMU_LOAD_MADLAD_QUANT:-}
+  MADLAD_MAX_WAITERS: ${YOMU_LOAD_MADLAD_MAX_WAITERS:-4}
+  MADLAD_QUEUE_TIMEOUT_SECONDS: ${YOMU_LOAD_MADLAD_QUEUE_TIMEOUT_SECONDS:-120}
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: load
+      POSTGRES_PASSWORD: ${YOMU_LOAD_DB_PASSWORD:?Generate .env.load}
+      POSTGRES_DB: yomu_load
+    volumes: [load_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U load -d yomu_load"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.migrations
+    environment: *load-environment
+    depends_on:
+      db: {condition: service_healthy}
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+      target: ${YOMU_LOAD_API_TARGET:-application}
+    environment: *load-environment
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+      migrate: {condition: service_completed_successfully}
+    volumes:
+      - load_books:/data/books
+      - load_hfcache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+
+  worker:
+    build:
+      context: ./backend
+      target: application
+    environment: *load-environment
+    command: ["sh", "-c", "python -m app.migrate check && exec celery -A app.worker.celery_app worker -l info --concurrency=2"]
+    volumes: [load_books:/data/books]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+      migrate: {condition: service_completed_successfully}
+
+  web:
+    build: ./frontend
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:18080:80"]
+
+volumes:
+  load_pgdata:
+  load_books:
+  load_hfcache:
