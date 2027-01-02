@@ -116,7 +116,11 @@ const assert = require('node:assert/strict');
     await navigate("/grammar?lang=ru&entry=pattern%3Aru_compound_future");
     await lesson.getByText("Я буду читать.",{exact:true}).waitFor();
     await page.getByRole("link",{name:"Закрыть статью"}).click();
-    assert.equal(await lesson.count(),0);
+    // Router navigation commits asynchronously. Wait for the observable
+    // closed state instead of racing the React render on a fast CI runner.
+    await lesson.waitFor({state:"detached"});
+    await page.getByText("Выберите правило, чтобы увидеть объяснение и примеры.").waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("entry"),false);
     await navigate("/grammar?lang=ja&entry=item%3Aunknown");
     await page.getByText(/Статья по этой конструкции пока недоступна/).waitFor();
     fail=true;

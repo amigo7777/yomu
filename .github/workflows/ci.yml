@@ -1,0 +1,135 @@
+name: Yomu CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yomu-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend and PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-db.txt
+            backend/requirements-test.txt
+            backend/requirements-evaluation.txt
+      - name: Install runtime and test dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt -r backend/requirements-test.txt
+          python -m pip check
+      - name: Python syntax check
+        run: python -m compileall -q backend/app backend/scripts backend/migrations backend/tests ci
+      - name: Start isolated PostgreSQL 16
+        shell: bash
+        run: |
+          password="$(openssl rand -hex 24)"
+          jwt="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$jwt"
+          docker run --detach --name yomu-ci-postgres \
+            -e POSTGRES_USER=reader -e "POSTGRES_PASSWORD=$password" -e POSTGRES_DB=yomu_test \
+            -p 127.0.0.1::5432 postgres:16-alpine
+          for i in {1..60}; do
+            if docker exec yomu-ci-postgres pg_isready -h 127.0.0.1 -U reader -d yomu_test; then break; fi
+            sleep 1
+          done
+          docker exec yomu-ci-postgres pg_isready -h 127.0.0.1 -U reader -d yomu_test
+          address="$(docker port yomu-ci-postgres 5432/tcp)"
+          url="postgresql+psycopg://reader:$password@$address/yomu_test"
+          {
+            echo "DATABASE_URL=$url"
+            echo "YOMU_TEST_MIGRATION_POSTGRES_URL=$url"
+            echo "YOMU_TEST_VOCAB_POSTGRES_URL=$url"
+            echo "JWT_SECRET=$jwt"
+          } >> "$GITHUB_ENV"
+      - name: Verify real migrations
+        working-directory: backend
+        run: |
+          python -m alembic upgrade head
+          python -m alembic current
+          python -m alembic check
+          python -m app.migrate check
+      - name: Run backend tests (including PostgreSQL and lexical metrics)
+        working-directory: backend
+        run: python -m pytest tests/ -q --junitxml=../backend-results.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: backend-test-results
+          path: backend-results.xml
+          if-no-files-found: warn
+          retention-days: 7
+      - name: PostgreSQL logs on failure
+        if: failure()
+        run: docker logs yomu-ci-postgres || true
+      - name: Remove disposable database
+        if: always()
+        run: docker rm -f yomu-ci-postgres || true
+
+  frontend:
+    name: Frontend and browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Audit high and critical vulnerabilities
+        run: npm audit --audit-level=high
+      - name: JavaScript syntax check
+        run: for file in tests/*.mjs tests/*.cjs; do node --check "$file"; done
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Production frontend build
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser regressions (mocked API)
+        run: npm run test:browser:all
+
+  compose:
+    name: Compose startup and login smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate shell script and build/start test stack
+        run: |
+          bash -n ci/compose-smoke.sh
+          bash ci/compose-smoke.sh

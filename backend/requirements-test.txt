@@ -1,0 +1,3 @@
+# Test-only dependencies, deliberately exclude the large inference stack.
+pytest==9.2.0
+-r requirements-evaluation.txt

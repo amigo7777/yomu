@@ -9,18 +9,20 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "node --test tests/reader-context.test.mjs tests/tts.test.mjs tests/grammar-reference.test.mjs",
-    "test:browser": "node tests/reader-context.browser.cjs"
+    "test:browser": "node tests/reader-context.browser.cjs",
+    "test:browser:all": "node tests/reader-context.browser.cjs && node tests/tts.browser.cjs && node tests/grammar-reference.browser.cjs && node tests/study.browser.cjs && node tests/statistics.browser.cjs && node tests/book-difficulty.browser.cjs && node tests/adaptive-learning.browser.cjs"
   },
   "dependencies": {
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.26.2"
+    "react-router-dom": "7.18.8"
   },
   "devDependencies": {
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
+    "playwright": "1.66.1",
     "typescript": "^5.5.4",
-    "vite": "^5.4.8"
+    "vite": "6.4.6"
   }
 }

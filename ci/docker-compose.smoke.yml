@@ -1,0 +1,21 @@
+# For isolated CI smoke tests only; never use this target for translation.
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${YOMU_CI_DB_PASSWORD:?Generate disposable CI database password}
+
+  api:
+    build:
+      target: application
+
+  worker:
+    build:
+      target: application
+
+# A user-configured test subnet is required to reserve the removed API's IP
+# with docker run --ip. This override is never used by normal installations.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.240.0/24
