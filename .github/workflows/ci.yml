@@ -129,7 +129,20 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Validate isolated load Compose configuration
+        run: |
+          export YOMU_LOAD_DB_PASSWORD="$(openssl rand -hex 24)"
+          export YOMU_LOAD_JWT_SECRET="$(openssl rand -hex 32)"
+          docker compose --env-file /dev/null -p yomu-load -f docker-compose.load.yml config --quiet
+          docker compose --env-file /dev/null -p yomu-load -f docker-compose.load.yml -f docker-compose.gpu.yml config --quiet
       - name: Validate shell script and build/start test stack
         run: |
           bash -n ci/compose-smoke.sh
           bash ci/compose-smoke.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: load-smoke-results
+          path: load-results/ci-reader.json
+          if-no-files-found: warn
+          retention-days: 7

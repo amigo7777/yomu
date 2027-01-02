@@ -49,6 +49,15 @@ trap cleanup EXIT
 curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8080/api/health
 python3 ci/smoke_auth.py
 
+# Small functional HTTP load experiment in the same disposable stack.
+# No inference, no timing threshold based on shared CI runner hardware.
+(
+  cd backend
+  YOMU_LOAD_CI=1 python3 -m scripts.load_test --base-url http://127.0.0.1:8080 \
+    --confirm-isolated --users 1,2 --iterations 2 --max-error-rate 0 \
+    --output ../load-results/ci-reader.json
+)
+
 # Reproduce the reported 502: replace API with a different IP while the
 # original Nginx container stays alive. Reserving the old IP guarantees
 # Docker cannot reuse it for the replacement API.
